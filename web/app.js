@@ -1,28 +1,29 @@
 (function () {
   const cfg = window.PERSONAL_AI_CONFIG || {};
+  const DEFAULT_REPO = "prashantgupta9258/Personal-AI";
 
   function resolveGitHubRepo() {
-    const configured = (cfg.githubRepo || "").trim().replace(/^\/+|\/+$/g, "");
+    const configured = (cfg.githubRepo || "").trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/^\/+|\/+$/g, "");
     if (configured && !configured.includes("YOUR_GITHUB_USERNAME")) {
       return configured;
     }
-    // Auto-detect when hosted on GitHub Pages (<user>.github.io/<repo>)
     const host = window.location.hostname || "";
     if (host.endsWith(".github.io")) {
       const owner = host.replace(".github.io", "");
-      const repo = (window.location.pathname.split("/").filter(Boolean)[0] || "").trim();
-      if (owner && repo) {
-        return owner + "/" + repo;
+      const repoName = (window.location.pathname.split("/").filter(Boolean)[0] || "").trim();
+      if (owner && repoName) {
+        return owner + "/" + repoName;
       }
     }
-    return "";
+    return DEFAULT_REPO;
   }
 
   const repo = resolveGitHubRepo();
-  const releasesPageUrl = repo ? "https://github.com/" + repo + "/releases/latest" : "";
+  const apkFileName = cfg.apkFileName || "personal-ai.apk";
+  const releasesPageUrl = "https://github.com/" + repo + "/releases";
   const apkUrl =
     (cfg.customApkDownloadUrl || "").trim() ||
-    (repo ? "https://github.com/" + repo + "/releases/latest/download/" + (cfg.apkFileName || "personal-ai.apk") : "");
+    "https://github.com/" + repo + "/releases/latest/download/" + apkFileName;
 
   // Populate dynamic labels
   const drawerVersion = document.getElementById("drawerVersionLabel");
@@ -45,14 +46,18 @@
       (cfg.apkSizeLabel || "~124 MB APK");
   }
 
+  // Bind every external GitHub Releases and APK link explicitly
   const drawerReleasesLink = document.getElementById("drawerReleasesLink");
   const sectionReleasesLink = document.getElementById("sectionReleasesLink");
-  if (releasesPageUrl) {
-    if (drawerReleasesLink) drawerReleasesLink.href = releasesPageUrl;
-    if (sectionReleasesLink) sectionReleasesLink.href = releasesPageUrl;
-  } else {
-    if (drawerReleasesLink) drawerReleasesLink.href = "#install";
-    if (sectionReleasesLink) sectionReleasesLink.href = "#install";
+  const sectionDownloadLink = document.getElementById("sectionDownloadLink");
+  const modalReleasesLink = document.getElementById("modalReleasesLink");
+
+  if (drawerReleasesLink) drawerReleasesLink.href = releasesPageUrl;
+  if (sectionReleasesLink) sectionReleasesLink.href = releasesPageUrl;
+  if (modalReleasesLink) modalReleasesLink.href = releasesPageUrl;
+  if (sectionDownloadLink) {
+    sectionDownloadLink.href = apkUrl;
+    sectionDownloadLink.setAttribute("download", apkFileName);
   }
 
   // Drawer menu handling
@@ -87,21 +92,14 @@
     setDrawerOpen(false);
     if (!modal || !modalBody || !modalDirectLink) return;
 
-    if (apkUrl) {
-      modalBody.textContent =
-        "Tap Download APK below to save " +
-        (cfg.apkFileName || "personal-ai.apk") +
-        " on your Android phone. After downloading, open the file and allow 'Install unknown apps' if prompted.";
-      modalDirectLink.href = apkUrl;
-      modalDirectLink.setAttribute("download", cfg.apkFileName || "personal-ai.apk");
-      modalDirectLink.textContent = "Download APK (" + (cfg.version ? "v" + cfg.version : "Latest") + ")";
-      modalDirectLink.hidden = false;
-    } else {
-      modalBody.textContent =
-        "To activate direct mobile downloads, set your GitHub repository in web/config.js (githubRepo: \"username/repo\") and publish a Release tag (e.g. v1.0) so GitHub Actions attaches personal-ai.apk.";
-      modalDirectLink.hidden = true;
-    }
-
+    modalBody.textContent =
+      "Tap Download APK below to save " +
+      apkFileName +
+      " from GitHub Releases onto your Android phone. After downloading, open it and allow 'Install unknown apps' if prompted.";
+    modalDirectLink.href = apkUrl;
+    modalDirectLink.setAttribute("download", apkFileName);
+    modalDirectLink.textContent = "Download APK (" + (cfg.version ? "v" + cfg.version : "Latest") + ")";
+    modalDirectLink.hidden = false;
     modal.hidden = false;
   }
 
