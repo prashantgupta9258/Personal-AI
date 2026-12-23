@@ -3,17 +3,13 @@
   const DEFAULT_REPO = "prashantgupta9258/Personal-AI";
 
   function resolveGitHubRepo() {
-    const configured = (cfg.githubRepo || "").trim().replace(/^https?:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/^\/+|\/+$/g, "");
+    const configured = (cfg.githubRepo || "")
+      .trim()
+      .replace(/^https?:\/\/github\.com\//i, "")
+      .replace(/\.git$/i, "")
+      .replace(/^\/+|\/+$/g, "");
     if (configured && !configured.includes("YOUR_GITHUB_USERNAME")) {
       return configured;
-    }
-    const host = window.location.hostname || "";
-    if (host.endsWith(".github.io")) {
-      const owner = host.replace(".github.io", "");
-      const repoName = (window.location.pathname.split("/").filter(Boolean)[0] || "").trim();
-      if (owner && repoName) {
-        return owner + "/" + repoName;
-      }
     }
     return DEFAULT_REPO;
   }
@@ -21,9 +17,7 @@
   const repo = resolveGitHubRepo();
   const apkFileName = cfg.apkFileName || "personal-ai.apk";
   const releasesPageUrl = "https://github.com/" + repo + "/releases";
-  const apkUrl =
-    (cfg.customApkDownloadUrl || "").trim() ||
-    "https://github.com/" + repo + "/releases/latest/download/" + apkFileName;
+  const apkUrl = (cfg.customApkDownloadUrl || "").trim() || "./downloads/" + apkFileName;
 
   // Populate dynamic labels
   const drawerVersion = document.getElementById("drawerVersionLabel");
@@ -40,25 +34,24 @@
   if (heroMeta) {
     heroMeta.textContent =
       (cfg.minAndroid || "Android 7.0+") +
-      " · 64-bit ARM recommended · " +
+      " · 64-bit ARM · " +
       (cfg.minRam || "3–4 GB+ RAM") +
       " · " +
-      (cfg.apkSizeLabel || "~124 MB APK");
+      (cfg.apkSizeLabel || "~70 MB APK");
   }
 
-  // Bind every external GitHub Releases and APK link explicitly
-  const drawerReleasesLink = document.getElementById("drawerReleasesLink");
-  const sectionReleasesLink = document.getElementById("sectionReleasesLink");
-  const sectionDownloadLink = document.getElementById("sectionDownloadLink");
-  const modalReleasesLink = document.getElementById("modalReleasesLink");
+  // Bind every external GitHub Releases and direct APK link explicitly
+  ["drawerReleasesLink", "sectionReleasesLink", "modalReleasesLink"].forEach(function (id) {
+    const el = document.getElementById(id);
+    if (el) el.href = releasesPageUrl;
+  });
 
-  if (drawerReleasesLink) drawerReleasesLink.href = releasesPageUrl;
-  if (sectionReleasesLink) sectionReleasesLink.href = releasesPageUrl;
-  if (modalReleasesLink) modalReleasesLink.href = releasesPageUrl;
-  if (sectionDownloadLink) {
-    sectionDownloadLink.href = apkUrl;
-    sectionDownloadLink.setAttribute("download", apkFileName);
-  }
+  document.querySelectorAll("[data-action='download-apk']").forEach(function (el) {
+    if (el.tagName === "A") {
+      el.setAttribute("href", apkUrl);
+      el.setAttribute("download", apkFileName);
+    }
+  });
 
   // Drawer menu handling
   const drawer = document.getElementById("navDrawer");
@@ -82,24 +75,16 @@
     el.addEventListener("click", function () { setDrawerOpen(false); });
   });
 
-  // Download modal & APK trigger
+  // Show non-blocking install guidance modal while the native <a> download runs
   const modal = document.getElementById("downloadModal");
-  const modalBody = document.getElementById("downloadModalBody");
   const modalDirectLink = document.getElementById("modalDirectLink");
   const modalCloseBtn = document.getElementById("modalCloseBtn");
 
-  function openDownloadModal() {
+  function showInstallGuide() {
     setDrawerOpen(false);
-    if (!modal || !modalBody || !modalDirectLink) return;
-
-    modalBody.textContent =
-      "Tap Download APK below to save " +
-      apkFileName +
-      " from GitHub Releases onto your Android phone. After downloading, open it and allow 'Install unknown apps' if prompted.";
-    modalDirectLink.href = apkUrl;
+    if (!modal || !modalDirectLink) return;
+    modalDirectLink.setAttribute("href", apkUrl);
     modalDirectLink.setAttribute("download", apkFileName);
-    modalDirectLink.textContent = "Download APK (" + (cfg.version ? "v" + cfg.version : "Latest") + ")";
-    modalDirectLink.hidden = false;
     modal.hidden = false;
   }
 
@@ -107,9 +92,13 @@
     if (modal) modal.hidden = true;
   }
 
-  document.querySelectorAll("[data-action='download-apk']").forEach(function (btn) {
-    btn.addEventListener("click", openDownloadModal);
+  document.querySelectorAll("[data-action='download-apk']").forEach(function (el) {
+    el.addEventListener("click", function () {
+      // Do NOT preventDefault — let the browser start downloading personal-ai.apk immediately
+      setTimeout(showInstallGuide, 120);
+    });
   });
+
   if (modalCloseBtn) modalCloseBtn.addEventListener("click", closeDownloadModal);
   if (modal) {
     modal.addEventListener("click", function (e) {

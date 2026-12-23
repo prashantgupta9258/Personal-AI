@@ -36,15 +36,16 @@
       </a>
 
       <div class="topbar-actions">
-        <button
+        <a
           id="headerDownloadBtn"
           class="btn btn-primary btn-compact"
-          type="button"
+          href="./downloads/personal-ai.apk"
+          download="personal-ai.apk"
           data-action="download-apk"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.59l3.3-3.3 1.4 1.42L12 16.41l-4.7-4.7 1.4-1.42 3.3 3.3V3h2zM5 18h14v2H5v-2z"/></svg>
           <span>Download App</span>
-        </button>
+        </a>
       </div>
     </div>
   </header>
@@ -77,11 +78,11 @@
     <div class="drawer-download-card">
       <span class="badge-chip">Android App</span>
       <h3>Download on Mobile</h3>
-      <p id="drawerApkMeta">~124 MB APK · Android 7.0+</p>
-      <button class="btn btn-primary btn-full" type="button" data-action="download-apk">
+      <p id="drawerApkMeta">~70 MB APK (Android 64-bit) · Android 7.0+</p>
+      <a class="btn btn-primary btn-full" href="./downloads/personal-ai.apk" download="personal-ai.apk" data-action="download-apk">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.59l3.3-3.3 1.4 1.42L12 16.41l-4.7-4.7 1.4-1.42 3.3 3.3V3h2zM5 18h14v2H5v-2z"/></svg>
         <span>Download App (.apk)</span>
-      </button>
+      </a>
     </div>
 
     <nav class="drawer-nav" aria-label="Portal sections">
@@ -124,15 +125,15 @@
         </p>
 
         <div class="hero-cta">
-          <button class="btn btn-primary btn-lg" type="button" data-action="download-apk">
+          <a class="btn btn-primary btn-lg" href="./downloads/personal-ai.apk" download="personal-ai.apk" data-action="download-apk">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.59l3.3-3.3 1.4 1.42L12 16.41l-4.7-4.7 1.4-1.42 3.3 3.3V3h2zM5 18h14v2H5v-2z"/></svg>
             <span>Download Android App (.apk)</span>
-          </button>
+          </a>
           <a class="btn btn-secondary btn-lg" href="#install">How to install</a>
         </div>
 
         <p id="heroApkMeta" class="hero-note">
-          Android 7.0+ · 64-bit ARM recommended · 3–4 GB+ RAM · ~124 MB APK
+          Android 7.0+ · 64-bit ARM · 3–4 GB+ RAM · ~70 MB APK
         </p>
       </div>
     </section>
@@ -199,7 +200,7 @@
             </tr>
             <tr>
               <th>Free Storage</th>
-              <td>~600 MB free (124 MB APK + 331 MB starter model + headroom)</td>
+              <td>~550 MB free (~70 MB APK + 331 MB starter model + headroom)</td>
             </tr>
             <tr>
               <th>Internet</th>
@@ -228,7 +229,7 @@
         </li>
       </ol>
       <div class="inline-actions">
-        <a id="sectionDownloadLink" class="btn btn-primary" href="https://github.com/prashantgupta9258/Personal-AI/releases/latest/download/personal-ai.apk" download="personal-ai.apk" rel="noopener noreferrer">Download APK Now</a>
+        <a id="sectionDownloadLink" class="btn btn-primary" href="./downloads/personal-ai.apk" download="personal-ai.apk" data-action="download-apk">Download APK Now (~70 MB)</a>
         <a id="sectionReleasesLink" class="btn btn-secondary" href="https://github.com/prashantgupta9258/Personal-AI/releases" target="_blank" rel="noopener noreferrer">Open GitHub Releases</a>
       </div>
     </section>
@@ -241,10 +242,10 @@
   <!-- Download Info / Fallback Modal -->
   <div id="downloadModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="downloadModalTitle" hidden>
     <div class="modal-card">
-      <h3 id="downloadModalTitle">Download Personal AI for Android</h3>
-      <p id="downloadModalBody">Tap Download APK below to save personal-ai.apk on your Android phone.</p>
+      <h3 id="downloadModalTitle">Downloading Personal AI (.apk)</h3>
+      <p id="downloadModalBody">Your download (~70 MB Android 64-bit APK) has started. After it finishes, tap personal-ai.apk and allow "Install unknown apps" if asked.</p>
       <div class="modal-actions">
-        <a id="modalDirectLink" class="btn btn-primary" href="https://github.com/prashantgupta9258/Personal-AI/releases/latest/download/personal-ai.apk" download="personal-ai.apk" rel="noopener noreferrer">Download APK</a>
+        <a id="modalDirectLink" class="btn btn-primary" href="./downloads/personal-ai.apk" download="personal-ai.apk">Download Again</a>
         <a id="modalReleasesLink" class="btn btn-secondary" href="https://github.com/prashantgupta9258/Personal-AI/releases" target="_blank" rel="noopener noreferrer">Open Releases</a>
         <button id="modalCloseBtn" class="btn btn-secondary" type="button">Close</button>
       </div>
