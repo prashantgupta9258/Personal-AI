@@ -764,6 +764,7 @@ fun PersonalAiApp(viewModel: PersonalAiViewModel) {
                 onOpenPrivacy = { viewModel.navigateTo(AppRoute.PRIVACY) },
                 onSetLongTermMemoryEnabled = viewModel::setLongTermMemoryEnabled,
                 onSetPreferOfflineMode = viewModel::setPreferOfflineMode,
+                onSetOnlineQuickFactsEnabled = viewModel::setOnlineQuickFactsEnabled,
                 onSetAutoCacheAssets = viewModel::setAutoCacheAssets,
                 onSetSaveChatHistory = viewModel::setSaveChatHistory,
                 onSetStripAttachmentMetadata = viewModel::setStripAttachmentMetadata,

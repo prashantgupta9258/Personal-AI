@@ -18,6 +18,7 @@ import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
@@ -395,12 +396,14 @@ class LiteRtLmEngine(
       detailMessage = "Generating on $loadedBackendName…",
     )
 
+    var shouldCloseSession = config.forceFreshSession
     try {
       val (conv, needsFresh) = mutex.withLock {
         val signature = "${config.temperature}_${config.topK}_${config.topP}_${cappedOutputTokens}_${effectiveSystemInstruction.hashCode()}"
         val wouldOverflowKv = activeConversation != null &&
           (activeEstimatedKvTokens + latestPromptTokens + cappedOutputTokens > effectiveMaxTokens - 48)
-        val isFresh = activeConversation == null ||
+        val isFresh = config.forceFreshSession ||
+          activeConversation == null ||
           activeConversationId != conversationId ||
           activeConfigSignature != signature ||
           contextResult.requiresReplay ||
@@ -447,8 +450,10 @@ class LiteRtLmEngine(
       }
 
       val thinkStripper = StreamingThinkTagStripper()
+      val loopGuard = RepetitionLoopGuard()
+      var hitLoopStop = false
       asyncFlow.collect { chunk ->
-        if (stopRequested.get()) {
+        if (stopRequested.get() || hitLoopStop) {
           runCatching { conv.cancelProcess() }
           return@collect
         }
@@ -458,6 +463,28 @@ class LiteRtLmEngine(
           val text = thinkStripper.consume(rawText)
           if (text.isNotEmpty()) {
             outputBuffer.append(text)
+            val loopDecision = loopGuard.check(outputBuffer)
+            if (loopDecision is LoopCheckResult.StopAndTruncate) {
+              hitLoopStop = true
+              shouldCloseSession = true
+              val safeEnd = loopDecision.cleanLength.coerceIn(0, outputBuffer.length)
+              outputBuffer.setLength(safeEnd)
+              // Trim trailing whitespace/unclosed duplicate fence
+              while (outputBuffer.isNotEmpty() && outputBuffer[outputBuffer.length - 1].isWhitespace()) {
+                outputBuffer.setLength(outputBuffer.length - 1)
+              }
+              runCatching { conv.cancelProcess() }
+              val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(1L)) / 1000f
+              emit(
+                LocalInferenceEvent.Token(
+                  chunk = "",
+                  tokensSoFar = tokenCount,
+                  tokensPerSecond = tokenCount / elapsedSec,
+                  omittedHistoryCount = contextResult.omittedMessageCount,
+                )
+              )
+              return@collect
+            }
             val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(1L)) / 1000f
             val tps = tokenCount / elapsedSec
             emit(
@@ -469,20 +496,40 @@ class LiteRtLmEngine(
               )
             )
           }
+          if (thinkStripper.hitEndMarker) {
+            shouldCloseSession = true
+            runCatching { conv.cancelProcess() }
+            return@collect
+          }
         }
       }
-      val tail = thinkStripper.flush()
-      if (tail.isNotEmpty()) {
-        outputBuffer.append(tail)
-        val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(1L)) / 1000f
-        emit(
-          LocalInferenceEvent.Token(
-            chunk = tail,
-            tokensSoFar = tokenCount,
-            tokensPerSecond = tokenCount / elapsedSec,
-            omittedHistoryCount = contextResult.omittedMessageCount,
-          )
-        )
+      if (!hitLoopStop && !thinkStripper.hitEndMarker) {
+        val tail = thinkStripper.flush()
+        if (tail.isNotEmpty()) {
+          outputBuffer.append(tail)
+          val loopDecision = loopGuard.check(outputBuffer)
+          if (loopDecision is LoopCheckResult.StopAndTruncate) {
+            shouldCloseSession = true
+            val safeEnd = loopDecision.cleanLength.coerceIn(0, outputBuffer.length)
+            outputBuffer.setLength(safeEnd)
+            while (outputBuffer.isNotEmpty() && outputBuffer[outputBuffer.length - 1].isWhitespace()) {
+              outputBuffer.setLength(outputBuffer.length - 1)
+            }
+          } else {
+            val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(1L)) / 1000f
+            emit(
+              LocalInferenceEvent.Token(
+                chunk = tail,
+                tokensSoFar = tokenCount,
+                tokensPerSecond = tokenCount / elapsedSec,
+                omittedHistoryCount = contextResult.omittedMessageCount,
+              )
+            )
+          }
+        }
+      }
+      if (stopRequested.get()) {
+        shouldCloseSession = true
       }
 
       val generatedTokensEstimate = ConversationContextManager.estimateTokens(outputBuffer.toString())
@@ -513,6 +560,7 @@ class LiteRtLmEngine(
         )
       }
     } catch (e: CancellationException) {
+      shouldCloseSession = true
       val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
       runCatching { activeConversation?.cancelProcess() }
       _status.value = _status.value.copy(
@@ -522,6 +570,7 @@ class LiteRtLmEngine(
       emit(LocalInferenceEvent.Stopped(partialText = outputBuffer.toString(), elapsedMs = elapsedMs))
       throw e
     } catch (e: Throwable) {
+      shouldCloseSession = true
       val readable = mapErrorMessage(e, currentModel.name)
       _status.value = _status.value.copy(
         state = EngineConnectionState.READY,
@@ -529,6 +578,13 @@ class LiteRtLmEngine(
       )
       emit(LocalInferenceEvent.Error(title = "Inference failed", detail = readable))
     } finally {
+      if (shouldCloseSession) {
+        withContext(NonCancellable) {
+          mutex.withLock {
+            closeActiveConversation()
+          }
+        }
+      }
       isStreaming.set(false)
     }
   }.flowOn(engineDispatcher)
@@ -619,12 +675,14 @@ internal class StreamingThinkTagStripper {
   private val pending = StringBuilder()
   private var insideThink = false
   private var strippedLeadingWhitespace = false
+  var hitEndMarker: Boolean = false
+    private set
 
   fun consume(chunk: String): String {
-    if (chunk.isEmpty()) return ""
+    if (chunk.isEmpty() || hitEndMarker) return ""
     pending.append(chunk)
     val out = StringBuilder()
-    while (pending.isNotEmpty()) {
+    while (pending.isNotEmpty() && !hitEndMarker) {
       if (insideThink) {
         val endIdx = pending.indexOf(CLOSE_TAG, ignoreCase = true)
         if (endIdx >= 0) {
@@ -638,12 +696,21 @@ internal class StreamingThinkTagStripper {
         }
       } else {
         val startIdx = pending.indexOf(OPEN_TAG, ignoreCase = true)
-        if (startIdx >= 0) {
+        val markerIdx = findEarliestEndMarker(pending)
+        if (markerIdx >= 0 && (startIdx < 0 || markerIdx < startIdx)) {
+          out.append(pending.substring(0, markerIdx))
+          pending.setLength(0)
+          hitEndMarker = true
+          break
+        } else if (startIdx >= 0) {
           out.append(pending.substring(0, startIdx))
           pending.delete(0, startIdx + OPEN_TAG.length)
           insideThink = true
         } else {
-          val holdLen = partialTagSuffixLength(pending, OPEN_TAG)
+          var holdLen = partialTagSuffixLength(pending, OPEN_TAG)
+          for (marker in END_MARKERS) {
+            holdLen = maxOf(holdLen, partialTagSuffixLength(pending, marker))
+          }
           val emitEnd = pending.length - holdLen
           if (emitEnd > 0) {
             out.append(pending.substring(0, emitEnd))
@@ -657,9 +724,30 @@ internal class StreamingThinkTagStripper {
   }
 
   fun flush(): String {
-    val result = if (insideThink) "" else pending.toString()
+    if (insideThink || hitEndMarker) {
+      pending.setLength(0)
+      return ""
+    }
+    val markerIdx = findEarliestEndMarker(pending)
+    val raw = if (markerIdx >= 0) {
+      hitEndMarker = true
+      pending.substring(0, markerIdx)
+    } else {
+      pending.toString()
+    }
     pending.setLength(0)
-    return normalizeLeadingWhitespace(result)
+    return normalizeLeadingWhitespace(raw)
+  }
+
+  private fun findEarliestEndMarker(buffer: CharSequence): Int {
+    var earliest = -1
+    for (marker in END_MARKERS) {
+      val idx = buffer.indexOf(marker, ignoreCase = false)
+      if (idx >= 0 && (earliest < 0 || idx < earliest)) {
+        earliest = idx
+      }
+    }
+    return earliest
   }
 
   private fun normalizeLeadingWhitespace(text: String): String {
@@ -674,9 +762,11 @@ internal class StreamingThinkTagStripper {
 
   private fun stripControlMarkers(text: String): String {
     var result = text
-    for (marker in SPECIAL_MARKERS) {
-      if (result.contains(marker)) {
-        result = result.replace(marker, "")
+    for (marker in END_MARKERS) {
+      val idx = result.indexOf(marker)
+      if (idx >= 0) {
+        hitEndMarker = true
+        result = result.substring(0, idx)
       }
     }
     return result
@@ -695,12 +785,186 @@ internal class StreamingThinkTagStripper {
   companion object {
     private const val OPEN_TAG = "<think>"
     private const val CLOSE_TAG = "</think>"
-    private val SPECIAL_MARKERS = listOf(
+    private val END_MARKERS = listOf(
       "<|im_end|>",
       "<|im_start|>",
       "<|endoftext|>",
       "<end_of_turn>",
       "<start_of_turn>",
+      "<|eot_id|>",
+      "<|end|>",
+      "<|assistant|>",
+      "<|user|>",
     )
   }
 }
+
+internal sealed class LoopCheckResult {
+  data object Ok : LoopCheckResult()
+  data class StopAndTruncate(val cleanLength: Int) : LoopCheckResult()
+}
+
+/**
+ * Pure Kotlin real-time repetition loop detector for small on-device LLMs (where
+ * LiteRT-LM's SamplerConfig does not expose repeatPenalty). Stops infinite duplicate
+ * code blocks, repeated multi-line loops, and trailing phrase loops immediately.
+ */
+internal class RepetitionLoopGuard {
+  private val punctuationOnlyLine = Regex("""^[\s{}()\[\];,.:`'"]*$""")
+  private val fencedBlockStart = Regex("""^```""")
+
+  fun check(buffer: CharSequence): LoopCheckResult {
+    val text = buffer.toString()
+    if (text.length < 90) return LoopCheckResult.Ok
+
+    // 1. Duplicate fenced code block detection (stops immediately on 2nd matching code block)
+    checkDuplicateCodeBlock(text)?.let { return it }
+
+    // 2. Repeated line / multi-line block detection
+    checkRepeatedLines(text)?.let { return it }
+
+    // 3. Repeated trailing substring (phrase loop, e.g. ABAB with len >= 36)
+    checkTrailingSubstringLoop(text)?.let { return it }
+
+    return LoopCheckResult.Ok
+  }
+
+  private fun checkDuplicateCodeBlock(text: String): LoopCheckResult.StopAndTruncate? {
+    val lines = text.split('\n')
+    data class FenceSpan(val startOffset: Int, val contentStart: Int, val contentEnd: Int, val closed: Boolean)
+
+    val blocks = mutableListOf<FenceSpan>()
+    var offset = 0
+    var inFence = false
+    var fenceStartOffset = 0
+    var contentStartOffset = 0
+
+    for (line in lines) {
+      val trimmed = line.trim()
+      if (fencedBlockStart.containsMatchIn(trimmed)) {
+        if (!inFence) {
+          inFence = true
+          fenceStartOffset = offset
+          contentStartOffset = (offset + line.length + 1).coerceAtMost(text.length)
+        } else {
+          blocks.add(FenceSpan(fenceStartOffset, contentStartOffset, offset, closed = true))
+          inFence = false
+        }
+      }
+      offset += line.length + 1
+    }
+    if (inFence) {
+      blocks.add(FenceSpan(fenceStartOffset, contentStartOffset, text.length, closed = false))
+    }
+
+    if (blocks.size < 2) return null
+
+    val latest = blocks.last()
+    val latestNorm = normalizeCode(text.substring(latest.contentStart.coerceAtMost(text.length), latest.contentEnd.coerceAtMost(text.length)))
+    if (latestNorm.length < 48) return null
+
+    val latestPrefix = latestNorm.take(64)
+    for (i in 0 until blocks.size - 1) {
+      val prev = blocks[i]
+      val prevNorm = normalizeCode(text.substring(prev.contentStart.coerceAtMost(text.length), prev.contentEnd.coerceAtMost(text.length)))
+      if (prevNorm.length < 48) continue
+      if (latestNorm == prevNorm || prevNorm.startsWith(latestPrefix) || latestNorm.startsWith(prevNorm.take(64))) {
+        return LoopCheckResult.StopAndTruncate(latest.startOffset)
+      }
+    }
+    return null
+  }
+
+  private fun checkRepeatedLines(text: String): LoopCheckResult.StopAndTruncate? {
+    data class LineEntry(val startOffset: Int, val trimmed: String)
+    val nonEmpty = mutableListOf<LineEntry>()
+    var offset = 0
+    for (line in text.split('\n')) {
+      val trimmed = line.trim()
+      if (trimmed.isNotEmpty()) {
+        nonEmpty.add(LineEntry(offset, trimmed))
+      }
+      offset += line.length + 1
+    }
+
+    // 2a. 4 identical consecutive meaningful lines
+    if (nonEmpty.size >= 4) {
+      val last = nonEmpty.last().trimmed
+      if (last.length >= 6 && !punctuationOnlyLine.matches(last)) {
+        val prev3 = nonEmpty.subList(nonEmpty.size - 4, nonEmpty.size - 1)
+        if (prev3.all { it.trimmed == last }) {
+          return LoopCheckResult.StopAndTruncate(nonEmpty[nonEmpty.size - 3].startOffset)
+        }
+      }
+    }
+
+    // 2b. Multi-line consecutive block loop (2..25 lines repeated verbatim)
+    val maxBlock = minOf(25, nonEmpty.size / 2)
+    for (blockSize in maxBlock downTo 2) {
+      val secondStart = nonEmpty.size - blockSize
+      val firstStart = secondStart - blockSize
+      var allMatch = true
+      var totalChars = 0
+      var hasSubstantialLine = false
+      for (k in 0 until blockSize) {
+        val a = nonEmpty[firstStart + k].trimmed
+        val b = nonEmpty[secondStart + k].trimmed
+        if (a != b) {
+          allMatch = false
+          break
+        }
+        totalChars += a.length
+        if (a.length >= 10 && !punctuationOnlyLine.matches(a)) {
+          hasSubstantialLine = true
+        }
+      }
+      if (allMatch && hasSubstantialLine && totalChars >= 40) {
+        return LoopCheckResult.StopAndTruncate(nonEmpty[secondStart].startOffset)
+      }
+    }
+
+    // 2c. Same substantial line repeated >= 3 times inside the last 40 non-empty lines
+    if (nonEmpty.size >= 6) {
+      val windowStart = (nonEmpty.size - 40).coerceAtLeast(0)
+      val latest = nonEmpty.last()
+      if (latest.trimmed.length >= 28 && !punctuationOnlyLine.matches(latest.trimmed) && !latest.trimmed.startsWith("```")) {
+        var count = 0
+        for (i in windowStart until nonEmpty.size) {
+          if (nonEmpty[i].trimmed == latest.trimmed) count++
+        }
+        if (count >= 3) {
+          return LoopCheckResult.StopAndTruncate(latest.startOffset)
+        }
+      }
+    }
+
+    return null
+  }
+
+  private fun checkTrailingSubstringLoop(text: String): LoopCheckResult.StopAndTruncate? {
+    val len = text.length
+    val maxPeriod = minOf(180, len / 2)
+    for (p in 36..maxPeriod) {
+      val secondStart = len - p
+      val firstStart = secondStart - p
+      var match = true
+      for (i in 0 until p) {
+        if (text[firstStart + i] != text[secondStart + i]) {
+          match = false
+          break
+        }
+      }
+      if (match) {
+        val sample = text.substring(secondStart, len)
+        if (sample.any { it.isLetterOrDigit() }) {
+          return LoopCheckResult.StopAndTruncate(secondStart)
+        }
+      }
+    }
+    return null
+  }
+
+  private fun normalizeCode(raw: String): String =
+    raw.replace(Regex("\\s+"), "")
+}
+

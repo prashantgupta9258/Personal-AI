@@ -73,6 +73,7 @@ fun SettingsScreen(
   onOpenPrivacy: () -> Unit,
   onSetLongTermMemoryEnabled: (Boolean) -> Unit,
   onSetPreferOfflineMode: (Boolean) -> Unit,
+  onSetOnlineQuickFactsEnabled: (Boolean) -> Unit,
   onSetAutoCacheAssets: (Boolean) -> Unit,
   onSetSaveChatHistory: (Boolean) -> Unit,
   onSetStripAttachmentMetadata: (Boolean) -> Unit,
@@ -259,6 +260,14 @@ fun SettingsScreen(
           checked = settings.preferOfflineMode,
           onCheckedChange = onSetPreferOfflineMode,
           testTag = "settings_offline_toggle",
+        )
+        SettingsToggleRow(
+          icon = Icons.Outlined.Wifi,
+          title = "Online quick facts (foreground only)",
+          subtitle = "Uses ~1–5 KB only while app is open for factual answers. Never runs in background.",
+          checked = settings.onlineQuickFactsEnabled,
+          onCheckedChange = onSetOnlineQuickFactsEnabled,
+          testTag = "settings_online_facts_toggle",
         )
         SettingsToggleRow(
           icon = Icons.Outlined.Download,

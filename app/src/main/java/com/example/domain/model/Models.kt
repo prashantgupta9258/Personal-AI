@@ -319,8 +319,9 @@ data class InferenceConfig(
   val topK: Int = 24,
   val topP: Float = 0.88f,
   val preferGpu: Boolean = true,
-  val systemInstruction: String = "You are Personal AI, a concise, helpful, and honest assistant running locally on this Android device. Reply directly without filler or internal reasoning.",
+  val systemInstruction: String = "You are Seetal, a concise, accurate AI assistant on Android. Always answer the exact question directly.",
   val memoryContext: String = "",
+  val forceFreshSession: Boolean = false,
 )
 
 data class AppSettings(
@@ -339,6 +340,7 @@ data class AppSettings(
   val preferGpuBackend: Boolean = true,
   val longTermMemoryEnabled: Boolean = true,
   val autoDeleteDays: Int = 7,
+  val onlineQuickFactsEnabled: Boolean = true,
 )
 
 data class StorageStats(

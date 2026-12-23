@@ -1486,13 +1486,15 @@ class PersonalAiCoreTest {
       modelContextWindow = 1280,
     )
     assertEquals(com.example.data.chat.ChatTaskKind.CODING, codingPlan.taskKind)
-    assertTrue(codingPlan.temperature <= 0.25f)
+    assertTrue(codingPlan.temperature in 0.30f..0.40f)
     assertTrue(codingPlan.maxOutputTokens >= 480)
     assertTrue(codingPlan.suppressMemory)
     assertTrue(codingPlan.isolateTurn)
     assertTrue(codingPlan.modelPrompt.contains("Write a complete program"))
+    assertTrue(codingPlan.systemInstruction.contains("Seetal"))
     assertTrue(codingPlan.systemInstruction.contains("in C."))
     assertTrue(codingPlan.systemInstruction.contains("Write a Program"))
+    assertTrue(codingPlan.systemInstruction.contains("ONLY ONE"))
 
     val letterPlan = com.example.data.chat.ChatPromptBuilder.buildPlan(
       prompt = "ek leave letter likho 2 din ka",
@@ -1504,9 +1506,10 @@ class PersonalAiCoreTest {
       modelContextWindow = 1280,
     )
     assertEquals(com.example.data.chat.ChatTaskKind.LETTER_OR_EMAIL, letterPlan.taskKind)
-    assertTrue(letterPlan.temperature <= 0.35f)
+    assertTrue(letterPlan.temperature <= 0.40f)
     assertTrue(letterPlan.maxOutputTokens >= 480)
     assertTrue(letterPlan.isolateTurn)
+    assertTrue(letterPlan.systemInstruction.contains("Seetal"))
     assertTrue(letterPlan.systemInstruction.contains("Subject line"))
     assertTrue(letterPlan.systemInstruction.contains("clean formal English"))
 
@@ -1526,6 +1529,228 @@ class PersonalAiCoreTest {
     assertEquals(com.example.data.chat.ChatTaskKind.LETTER_OR_EMAIL, followUpPlan.taskKind)
     assertTrue(!followUpPlan.isolateTurn)
     assertTrue(!followUpPlan.suppressMemory)
+
+    // Unrelated general question after coding/letter history MUST be isolated so old topics don't hijack answers
+    val unrelatedGeneral = com.example.data.chat.ChatPromptBuilder.buildPlan(
+      prompt = "what is photosynthesis",
+      history = followUpHistory,
+      userTemperature = 0.5f,
+      userMaxOutputTokens = 384,
+      hasAttachedDocs = false,
+      hasImages = false,
+      modelContextWindow = 1280,
+    )
+    assertEquals(com.example.data.chat.ChatTaskKind.GENERAL, unrelatedGeneral.taskKind)
+    assertTrue(unrelatedGeneral.isolateTurn)
+    assertTrue(unrelatedGeneral.systemInstruction.contains("Seetal"))
+
+    // Short continuation keeps prior context
+    val continuationPlan = com.example.data.chat.ChatPromptBuilder.buildPlan(
+      prompt = "aur batao",
+      history = followUpHistory,
+      userTemperature = 0.5f,
+      userMaxOutputTokens = 384,
+      hasAttachedDocs = false,
+      hasImages = false,
+      modelContextWindow = 1280,
+    )
+    assertTrue(!continuationPlan.isolateTurn)
+  }
+
+  @Test
+  fun chatPromptBuilder_avoidsMisclassifyingGeneralQuestionsAndFixesSeetalIdentity() {
+    assertEquals(
+      com.example.data.chat.ChatTaskKind.GENERAL,
+      com.example.data.chat.ChatPromptBuilder.classifyTask("who is the prime minister of India?"),
+    )
+    assertEquals(
+      com.example.data.chat.ChatTaskKind.GENERAL,
+      com.example.data.chat.ChatPromptBuilder.classifyTask("fever ka ilaj kya hai"),
+    )
+    assertEquals(
+      com.example.data.chat.ChatTaskKind.GENERAL,
+      com.example.data.chat.ChatPromptBuilder.classifyTask("why is the sky blue even at sunset?"),
+    )
+    assertEquals(
+      com.example.data.chat.ChatTaskKind.GENERAL,
+      com.example.data.chat.ChatPromptBuilder.classifyTask("principal amount kya hota hai"),
+    )
+    assertEquals(
+      com.example.data.chat.ChatTaskKind.CODING,
+      com.example.data.chat.ChatPromptBuilder.classifyTask("write a python program for prime number"),
+    )
+    assertEquals(
+      com.example.data.chat.ChatTaskKind.LETTER_OR_EMAIL,
+      com.example.data.chat.ChatPromptBuilder.classifyTask("write an email to my manager"),
+    )
+
+    // Identity answers must always return Seetal
+    val enName = com.example.data.chat.ChatPromptBuilder.tryInstantReply("What is your name?")
+    assertTrue(enName != null && enName.contains("Seetal"))
+    val hinglishName = com.example.data.chat.ChatPromptBuilder.tryInstantReply("tumhara naam kya hai?")
+    assertTrue(hinglishName != null && hinglishName.contains("Seetal"))
+    val hiName = com.example.data.chat.ChatPromptBuilder.tryInstantReply("आपका नाम क्या है?")
+    assertTrue(hiName != null && hiName.contains("Seetal"))
+    // Don't hijack letter/code prompts mentioning "yourself" or "name"
+    assertEquals(
+      null,
+      com.example.data.chat.ChatPromptBuilder.tryInstantReply("write a letter introducing yourself"),
+    )
+
+    // Exact deterministic math
+    val mathReply = com.example.data.chat.ChatPromptBuilder.tryInstantReply("25 * 48")
+    assertTrue(mathReply != null && mathReply.contains("1200"))
+    val hinglishMath = com.example.data.chat.ChatPromptBuilder.tryInstantReply("25 * 48 kitna hota hai")
+    assertTrue(hinglishMath != null && hinglishMath.contains("1200"))
+
+    // Date query returns real formatted year
+    val dateReply = com.example.data.chat.ChatPromptBuilder.tryInstantReply("aaj ki date kya hai")
+    assertTrue(dateReply != null && dateReply.contains("20"))
+  }
+
+  @Test
+  fun chatPromptBuilder_handlesSelfInfoHumanTalkCommonLogicAndOnlineGate() = runTest {
+    // Full self-knowledge & how to teach Seetal
+    val selfReply = com.example.data.chat.ChatPromptBuilder.tryInstantReply("apne bare me batao")
+    assertTrue(selfReply != null && selfReply.contains("Seetal") && selfReply.contains("Memory") && selfReply.contains("background"))
+    val teachReply = com.example.data.chat.ChatPromptBuilder.tryInstantReply("tumhe kaise sikhau")
+    assertTrue(teachReply != null && teachReply.contains("Memory"))
+
+    // Natural human conversation
+    val greet = com.example.data.chat.ChatPromptBuilder.tryInstantReply("hi")
+    assertTrue(greet != null && greet.contains("Seetal"))
+    val howAreYou = com.example.data.chat.ChatPromptBuilder.tryInstantReply("kaise ho")
+    assertTrue(howAreYou != null && howAreYou.contains("theek"))
+    val thanks = com.example.data.chat.ChatPromptBuilder.tryInstantReply("thank you")
+    assertTrue(thanks != null && thanks.contains("welcome"))
+    val bye = com.example.data.chat.ChatPromptBuilder.tryInstantReply("bye")
+    assertTrue(bye != null && bye.contains("Bye"))
+
+    // Common logic (classic 9.11 vs 9.9 trap, percentages, discount, leap year, hours)
+    val cmpTrap = com.example.data.chat.ChatPromptBuilder.tryInstantReply("which is bigger: 9.11 or 9.9")
+    assertTrue(cmpTrap != null && cmpTrap.startsWith("**9.9**"))
+    val hinglishCmp = com.example.data.chat.ChatPromptBuilder.tryInstantReply("9.11 ya 9.9 me kaun bada hai")
+    assertTrue(hinglishCmp != null && hinglishCmp.startsWith("**9.9**"))
+    val pct = com.example.data.chat.ChatPromptBuilder.tryInstantReply("20% of 500")
+    assertTrue(pct != null && pct.contains("100"))
+    val disc = com.example.data.chat.ChatPromptBuilder.tryInstantReply("15% discount on 1000")
+    assertTrue(disc != null && disc.contains("850"))
+    val leap = com.example.data.chat.ChatPromptBuilder.tryInstantReply("is 2024 a leap year")
+    assertTrue(leap != null && leap.contains("Yes"))
+    val notLeap = com.example.data.chat.ChatPromptBuilder.tryInstantReply("2026 leap year hai kya")
+    assertTrue(notLeap != null && notLeap.contains("Nahi"))
+    val mins = com.example.data.chat.ChatPromptBuilder.tryInstantReply("how many minutes in 3 hours")
+    assertTrue(mins != null && mins.contains("180"))
+
+    // Online lookup gate saves data: skips greetings, code, letters, math, identity
+    assertTrue(!com.example.data.chat.ChatPromptBuilder.shouldUseOnlineLookup("hi"))
+    assertTrue(!com.example.data.chat.ChatPromptBuilder.shouldUseOnlineLookup("write a python program for prime"))
+    assertTrue(!com.example.data.chat.ChatPromptBuilder.shouldUseOnlineLookup("25 * 48"))
+    assertTrue(!com.example.data.chat.ChatPromptBuilder.shouldUseOnlineLookup("tumhara naam kya hai"))
+    assertTrue(com.example.data.chat.ChatPromptBuilder.shouldUseOnlineLookup("who is the president of India?"))
+    assertTrue(com.example.data.chat.ChatPromptBuilder.shouldUseOnlineLookup("photosynthesis kya hai"))
+
+    // Foreground-only guard blocks all network calls when backgrounded
+    val bgResult = com.example.data.ai.OnlineKnowledgeFetcher.fetchQuickFact(
+      rawPrompt = "who is Albert Einstein",
+      isAppInForeground = false,
+      isOnline = true,
+    )
+    assertEquals(null, bgResult)
+
+    // Query cleaner & Wikipedia/DDG JSON parsers
+    assertEquals(
+      "Albert Einstein",
+      com.example.data.ai.OnlineKnowledgeFetcher.cleanSearchQuery("who is Albert Einstein?"),
+    )
+    val wikiJson = """{"query":{"pages":[{"title":"India","extract":"India is a country in South Asia. It is the seventh-largest country by area."}]}}"""
+    val wikiParsed = com.example.data.ai.OnlineKnowledgeFetcher.parseWikipediaExtract(wikiJson, "en")
+    assertTrue(wikiParsed != null && wikiParsed.title == "India" && wikiParsed.sourceName == "Wikipedia")
+
+    val ddgJson = """{"Heading":"Mars","AbstractSource":"Wikipedia","AbstractText":"Mars is the fourth planet from the Sun and the second-smallest planet.","AbstractURL":"https://en.wikipedia.org/wiki/Mars"}"""
+    val ddgParsed = com.example.data.ai.OnlineKnowledgeFetcher.parseDuckDuckGoJson(ddgJson)
+    assertTrue(ddgParsed != null && ddgParsed.title == "Mars")
+
+    // General chat keeps user-taught Memory enabled while still isolating old history
+    val genPlan = com.example.data.chat.ChatPromptBuilder.buildPlan(
+      prompt = "explain gravity simply",
+      history = listOf(ChatMessage(conversationId = "c1", role = MessageRole.ASSISTANT, content = "Old code", timestamp = 1L)),
+      userTemperature = 0.5f,
+      userMaxOutputTokens = 384,
+      hasAttachedDocs = false,
+      hasImages = false,
+      modelContextWindow = 1280,
+      onlineContext = "Gravity (Wikipedia): Gravity is a fundamental interaction.",
+    )
+    assertTrue(genPlan.isolateTurn)
+    assertTrue(!genPlan.suppressMemory)
+    assertTrue(genPlan.modelPrompt.contains("Wikipedia"))
+    val refIdx = genPlan.modelPrompt.indexOf("Reference fact:")
+    val qIdx = genPlan.modelPrompt.indexOf("Question: explain gravity simply")
+    assertTrue("Expected reference fact BEFORE question for recency focus", refIdx in 0 until qIdx)
+    assertTrue(genPlan.systemInstruction.length < 280)
+
+    // Online lookup gate skips live/personal/advice queries
+    assertTrue(!com.example.data.chat.ChatPromptBuilder.shouldUseOnlineLookup("today weather in Delhi?"))
+    assertTrue(!com.example.data.chat.ChatPromptBuilder.shouldUseOnlineLookup("aaj mausam kaisa hai?"))
+    assertTrue(!com.example.data.chat.ChatPromptBuilder.shouldUseOnlineLookup("gold rate today?"))
+    assertTrue(!com.example.data.chat.ChatPromptBuilder.shouldUseOnlineLookup("mujhe bukhar hai kya karu?"))
+    assertTrue(!com.example.data.chat.ChatPromptBuilder.shouldUseOnlineLookup("tell me a joke?"))
+
+    // Relevance filter rejects unrelated articles, disambiguation, and unrequested List-of pages
+    assertTrue(
+      !com.example.data.ai.OnlineKnowledgeFetcher.isRelevantResult(
+        query = "photosynthesis",
+        title = "Quantum mechanics",
+        snippet = "Quantum mechanics is a fundamental theory in physics.",
+      )
+    )
+    assertTrue(
+      !com.example.data.ai.OnlineKnowledgeFetcher.isRelevantResult(
+        query = "Mercury",
+        title = "Mercury",
+        snippet = "Mercury may refer to: Mercury (planet), Mercury (element), Mercury (mythology).",
+      )
+    )
+    assertTrue(
+      !com.example.data.ai.OnlineKnowledgeFetcher.isRelevantResult(
+        query = "planets",
+        title = "List of planets in Star Wars",
+        snippet = "This is a list of fictional planets in Star Wars.",
+      )
+    )
+    assertTrue(
+      com.example.data.ai.OnlineKnowledgeFetcher.isRelevantResult(
+        query = "list of planets",
+        title = "List of planets in the Solar System",
+        snippet = "The Solar System has eight planets orbiting the Sun.",
+      )
+    )
+    assertTrue(
+      com.example.data.ai.OnlineKnowledgeFetcher.isRelevantResult(
+        query = "Albert Einstein",
+        title = "Albert Einstein",
+        snippet = "Albert Einstein was a German-born theoretical physicist who developed relativity.",
+      )
+    )
+
+    // MediaWiki search results sorted by `index`, not array order; skips irrelevant top entry
+    val multiWikiJson = """
+      {"query":{"pages":[
+        {"index":2,"title":"Photosynthesis","extract":"Photosynthesis is a process used by plants to convert light energy into chemical energy."},
+        {"index":1,"title":"Plants","extract":"Plants may refer to: Botany, Industrial plant."}
+      ]}}
+    """.trimIndent()
+    val chosen = com.example.data.ai.OnlineKnowledgeFetcher.parseWikipediaExtract(
+      jsonText = multiWikiJson,
+      lang = "en",
+      query = "photosynthesis",
+    )
+    assertTrue(chosen != null && chosen.title == "Photosynthesis")
+
+    // forceFreshSession defaults to false and toggles cleanly
+    assertTrue(!com.example.domain.model.InferenceConfig().forceFreshSession)
+    assertTrue(com.example.domain.model.InferenceConfig(forceFreshSession = true).forceFreshSession)
   }
 
   @Test
@@ -1549,10 +1774,65 @@ class PersonalAiCoreTest {
   }
 
   @Test
-  fun streamingThinkTagStripper_stripsLeakedControlMarkers() {
+  fun streamingThinkTagStripper_stripsAndStopsAtEndMarkersAcrossChunks() {
     val stripper = com.example.data.ai.StreamingThinkTagStripper()
-    val out = stripper.consume("Hello world<|im_end|><|endoftext|>") + stripper.flush()
-    assertEquals("Hello world", out)
+    val part1 = stripper.consume("Hello world<|im_")
+    val part2 = stripper.consume("end|>duplicate garbage that must never appear")
+    val tail = stripper.flush()
+    assertEquals("Hello world", part1 + part2 + tail)
+    assertTrue(stripper.hitEndMarker)
+  }
+
+  @Test
+  fun repetitionLoopGuard_stopsDuplicateCodeBlocksAndLineLoops() {
+    val guard = com.example.data.ai.RepetitionLoopGuard()
+
+    val oneCleanProgram = """
+      ```c
+      #include <stdio.h>
+      int main() {
+          int a = 5, b = 10;
+          printf("Sum = %d\n", a + b);
+          return 0;
+      }
+      ```
+      This program adds two integers and prints the result.
+    """.trimIndent()
+    assertEquals(com.example.data.ai.LoopCheckResult.Ok, guard.check(oneCleanProgram))
+
+    val duplicateProgram = """
+      ```c
+      #include <stdio.h>
+      int main() {
+          int a = 5, b = 10;
+          printf("Sum = %d\n", a + b);
+          return 0;
+      }
+      ```
+      ```c
+      #include <stdio.h>
+      int main() {
+          int a = 5, b = 10;
+          printf("Sum = %d\n", a + b);
+          return 0;
+      }
+      ```
+    """.trimIndent()
+    val dupResult = guard.check(duplicateProgram)
+    assertTrue("Expected StopAndTruncate on duplicate fenced block", dupResult is com.example.data.ai.LoopCheckResult.StopAndTruncate)
+    val trimmed = duplicateProgram.substring(0, (dupResult as com.example.data.ai.LoopCheckResult.StopAndTruncate).cleanLength).trim()
+    assertEquals(1, Regex("```c").findAll(trimmed).count())
+
+    val lineLoop = (1..3).joinToString("\n") {
+      "printf(\"Hello World %d\\n\", i);"
+    } + "\n" + (1..3).joinToString("\n") {
+      "printf(\"Hello World %d\\n\", i);"
+    }
+    assertTrue(guard.check(lineLoop) is com.example.data.ai.LoopCheckResult.StopAndTruncate)
+
+    val phraseLoop = "The quick answer explains how recursion works clearly. " +
+      "The quick answer explains how recursion works clearly. "
+    assertTrue(guard.check(phraseLoop) is com.example.data.ai.LoopCheckResult.StopAndTruncate)
   }
 
   @Test

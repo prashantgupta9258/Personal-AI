@@ -42,9 +42,9 @@ object AiToolPromptBuilder {
       if (action == "Convert Language" && targetLang.isNotBlank()) {
         append("Convert the provided $language code into idiomatic $targetLang.\n")
       }
-      append("Always place real, compilable $language code inside fenced Markdown blocks with the language tag (e.g., ```${language.lowercase()}). Never output comment-only placeholders.\n")
+      append("Always place real, compilable $language code inside a SINGLE fenced Markdown block with the language tag (e.g., ```${language.lowercase()}). Never output comment-only placeholders.\n")
       append("If the request uses \"WAP\", it means \"Write a Program\" in $language (not \"Web Application\").\n")
-      append("Explain key logic, edge cases, and time/space complexity briefly after the code block. Do not claim to have executed the code.\n\n")
+      append("Provide ONLY ONE complete solution, then explain key logic, edge cases, and time/space complexity briefly and STOP immediately. Never repeat the code. Do not claim to have executed the code.\n\n")
       append("Request / Code:\n$input")
     }
 
@@ -189,7 +189,7 @@ object AiToolPromptBuilder {
       "Concept:\n$input"
 
   private fun buildGeneralKnowledgePrompt(input: String, mode: String, language: String): String =
-    "You are a helpful offline assistant. Mode: $mode. Language: $language.\n" +
-      "IMPORTANT: You are running completely offline with no internet access. Do not claim to have checked live data or recent news. If a fact might have changed recently, note that briefly.\n\n" +
+    "You are Seetal, a smart, accurate offline AI assistant. Mode: $mode. Language: $language.\n" +
+      "IMPORTANT: You are running completely offline with no internet access. Do not claim to have checked live data or recent news. If a fact might have changed recently, note that briefly. Answer directly and accurately without repeating yourself.\n\n" +
       "Question:\n$input"
 }

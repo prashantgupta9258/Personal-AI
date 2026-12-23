@@ -26,6 +26,16 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  override fun onStart() {
+    super.onStart()
+    viewModel.setAppInForeground(true)
+  }
+
+  override fun onStop() {
+    viewModel.setAppInForeground(false)
+    super.onStop()
+  }
+
   override fun onTrimMemory(level: Int) {
     super.onTrimMemory(level)
     if (

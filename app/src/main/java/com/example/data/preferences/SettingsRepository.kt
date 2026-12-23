@@ -38,6 +38,7 @@ class SettingsRepository(private val context: Context) {
     val LONG_TERM_MEMORY = booleanPreferencesKey("long_term_memory_enabled")
     val STARTER_MODEL_SETUP_DONE = booleanPreferencesKey("starter_model_auto_setup_done")
     val AUTO_DELETE_DAYS = intPreferencesKey("auto_delete_days")
+    val ONLINE_QUICK_FACTS = booleanPreferencesKey("online_quick_facts_enabled")
   }
 
   val settings: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -58,6 +59,7 @@ class SettingsRepository(private val context: Context) {
       preferGpuBackend = prefs[Keys.PREFER_GPU] ?: true,
       longTermMemoryEnabled = prefs[Keys.LONG_TERM_MEMORY] ?: true,
       autoDeleteDays = (prefs[Keys.AUTO_DELETE_DAYS] ?: 7).coerceIn(0, 365),
+      onlineQuickFactsEnabled = prefs[Keys.ONLINE_QUICK_FACTS] ?: true,
     )
   }
 
@@ -126,6 +128,10 @@ class SettingsRepository(private val context: Context) {
 
   suspend fun setAutoDeleteDays(days: Int) {
     context.settingsDataStore.edit { it[Keys.AUTO_DELETE_DAYS] = days.coerceIn(0, 365) }
+  }
+
+  suspend fun setOnlineQuickFactsEnabled(enabled: Boolean) {
+    context.settingsDataStore.edit { it[Keys.ONLINE_QUICK_FACTS] = enabled }
   }
 
   suspend fun resetDefaults() {

@@ -10,9 +10,11 @@ import com.example.data.ai.LiteRtLmEngine
 import com.example.data.ai.LocalEngineRegistry
 import com.example.data.ai.LocalInferenceEvent
 import com.example.data.ai.ModelDownloadManager
+import com.example.data.ai.OnlineKnowledgeFetcher
 import com.example.data.chat.ChatPromptBuilder
 import com.example.data.connectivity.ConnectivityMonitor
 import com.example.data.connectivity.ConnectivityStatus
+import java.util.concurrent.atomic.AtomicBoolean
 import com.example.data.email.EmailActivityItem
 import com.example.data.email.EmailActivityType
 import com.example.data.email.EmailAttachmentRef
@@ -68,6 +70,7 @@ import com.example.domain.model.EngineConnectionState
 import com.example.domain.model.EngineStatus
 import com.example.domain.model.ImageLibraryItem
 import com.example.domain.model.InferenceConfig
+import com.example.domain.model.MemoryCategory
 import com.example.domain.model.MemoryEntry
 import com.example.domain.model.MessageRole
 import com.example.domain.model.MessageStatus
@@ -120,6 +123,11 @@ class PersonalAiViewModel(
   private var generationJob: Job? = null
   private var emailGenerationJob: Job? = null
   private var toolGenerationJob: Job? = null
+  private val isAppInForeground = AtomicBoolean(true)
+
+  fun setAppInForeground(inForeground: Boolean) {
+    isAppInForeground.set(inForeground)
+  }
 
   private val _currentRoute = MutableStateFlow(AppRoute.HOME)
   val currentRoute: StateFlow<AppRoute> = _currentRoute.asStateFlow()
@@ -1313,19 +1321,89 @@ class PersonalAiViewModel(
         }
         .orEmpty()
 
-      // Auto-load default or any downloaded local model (preferring vision if images are attached)
-      val readyResult = ensureLocalModelReady(
-        minOutputTokens = s.maxOutputTokens,
-        preferVision = imageFilePaths.isNotEmpty(),
+      val hasImages = imageFilePaths.isNotEmpty()
+      val hasAnyDocs = history.any { it.attachments.any { att -> att.type == AttachmentType.DOCUMENT } }
+      val instantReply = ChatPromptBuilder.tryInstantReply(
+        prompt = prompt,
+        hasAttachments = hasImages || hasAnyDocs,
       )
-      if (readyResult.isFailure) {
+      if (instantReply != null) {
         storage.saveMessage(
           ChatMessage(
             conversationId = conversationId,
             role = MessageRole.ASSISTANT,
-            content = "Unable to load local model",
-            errorDetails = readyResult.exceptionOrNull()?.message,
-            status = MessageStatus.ERROR,
+            content = instantReply,
+            status = MessageStatus.SENT,
+          )
+        )
+        _isGenerating.value = false
+        return@launch
+      }
+
+      // Foreground-only, minimal-data (~1-5 KB) online quick fact lookup when enabled & online.
+      // Never executes in the background or for chat/coding/letters/math/private docs.
+      val allowOnlineLookup = !hasImages &&
+        !hasAnyDocs &&
+        s.onlineQuickFactsEnabled &&
+        isAppInForeground.get() &&
+        connectivityMonitor.currentStatus().isOnline &&
+        ChatPromptBuilder.shouldUseOnlineLookup(prompt, hasAttachments = false)
+
+      val onlineFact = if (allowOnlineLookup) {
+        OnlineKnowledgeFetcher.fetchQuickFact(
+          rawPrompt = prompt,
+          isAppInForeground = isAppInForeground.get(),
+          isOnline = connectivityMonitor.currentStatus().isOnline,
+          preferHindi = ChatPromptBuilder.prefersDevanagariHindi(prompt),
+        )
+      } else {
+        null
+      }
+
+      val onlineContextText = if (onlineFact != null) {
+        "${onlineFact.title} (${onlineFact.sourceName}): ${onlineFact.snippet}"
+      } else {
+        ""
+      }
+
+      // Auto-load default or any downloaded local model (preferring vision if images are attached)
+      val readyResult = ensureLocalModelReady(
+        minOutputTokens = s.maxOutputTokens,
+        preferVision = hasImages,
+      )
+      if (readyResult.isFailure) {
+        if (onlineFact != null) {
+          storage.saveMessage(
+            ChatMessage(
+              conversationId = conversationId,
+              role = MessageRole.ASSISTANT,
+              content = "**${onlineFact.title}**\n\n${onlineFact.snippet}\n\n*Source: ${onlineFact.sourceName}*",
+              status = MessageStatus.SENT,
+            )
+          )
+        } else {
+          storage.saveMessage(
+            ChatMessage(
+              conversationId = conversationId,
+              role = MessageRole.ASSISTANT,
+              content = "Unable to load local model",
+              errorDetails = readyResult.exceptionOrNull()?.message,
+              status = MessageStatus.ERROR,
+            )
+          )
+        }
+        _isGenerating.value = false
+        return@launch
+      }
+
+      // If no local model is loaded yet but we got a verified online fact, answer right away!
+      if (!hasImages && aiEngine.getModelStatus().loadedModelId == null && onlineFact != null) {
+        storage.saveMessage(
+          ChatMessage(
+            conversationId = conversationId,
+            role = MessageRole.ASSISTANT,
+            content = "**${onlineFact.title}**\n\n${onlineFact.snippet}\n\n*Source: ${onlineFact.sourceName}*",
+            status = MessageStatus.SENT,
           )
         )
         _isGenerating.value = false
@@ -1375,18 +1453,31 @@ class PersonalAiViewModel(
         userTemperature = s.temperature,
         userMaxOutputTokens = s.maxOutputTokens,
         hasAttachedDocs = conversationDocs.isNotEmpty(),
-        hasImages = imageFilePaths.isNotEmpty(),
+        hasImages = hasImages,
         modelContextWindow = effectiveContextWindow,
+        onlineContext = onlineContextText,
       )
 
       val memoryBlock = buildString {
         if (s.longTermMemoryEnabled && !chatPlan.suppressMemory) {
           val enabled = storage.getEnabledMemoryEntries()
-          if (enabled.isNotEmpty()) {
-            append("User-approved local memory (use only when relevant):\n")
-            enabled.forEach { entry ->
-              append("- [${entry.category.label}] ${entry.title}: ${entry.content}\n")
+          val promptKeywords = OnlineKnowledgeFetcher.extractKeywords(prompt).toSet()
+          val relevantEntries = enabled.filter { entry ->
+            if (entry.category == MemoryCategory.PREFERENCE) {
+              true
+            } else {
+              val entryKeywords = OnlineKnowledgeFetcher.extractKeywords("${entry.title} ${entry.content}")
+              promptKeywords.any { kw -> entryKeywords.any { ek -> ek == kw || (kw.length >= 4 && ek.startsWith(kw.take(4))) } }
             }
+          }.take(4)
+          if (relevantEntries.isNotEmpty()) {
+            val rulesBuilder = StringBuilder("User rules/memory:\n")
+            for (entry in relevantEntries) {
+              val line = "- ${entry.title}: ${entry.content.take(90)}\n"
+              if (rulesBuilder.length + line.length > 350) break
+              rulesBuilder.append(line)
+            }
+            append(rulesBuilder)
           }
         }
         if (docRetrieval != null && docRetrieval.contextBlock.isNotBlank()) {
@@ -1404,6 +1495,7 @@ class PersonalAiViewModel(
         preferGpu = s.preferGpuBackend,
         systemInstruction = chatPlan.systemInstruction,
         memoryContext = memoryBlock,
+        forceFreshSession = chatPlan.isolateTurn,
       )
       val historyForEngine = if (chatPlan.isolateTurn) emptyList() else history
 
@@ -1771,6 +1863,15 @@ class PersonalAiViewModel(
 
   fun setPreferOfflineMode(enabled: Boolean) {
     viewModelScope.launch { settingsRepo.setPreferOfflineMode(enabled) }
+  }
+
+  fun setOnlineQuickFactsEnabled(enabled: Boolean) {
+    viewModelScope.launch {
+      settingsRepo.setOnlineQuickFactsEnabled(enabled)
+      if (!enabled) {
+        OnlineKnowledgeFetcher.clearCache()
+      }
+    }
   }
 
   fun setAutoCacheAssets(enabled: Boolean) {
