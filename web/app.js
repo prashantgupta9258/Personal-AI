@@ -55,21 +55,6 @@
     if (sectionReleasesLink) sectionReleasesLink.href = "#install";
   }
 
-  // Theme handling
-  const root = document.documentElement;
-  const savedTheme = localStorage.getItem("personal_ai_theme");
-  if (savedTheme === "dark" || savedTheme === "light") {
-    root.setAttribute("data-theme", savedTheme);
-  }
-  const themeBtn = document.getElementById("themeToggleBtn");
-  if (themeBtn) {
-    themeBtn.addEventListener("click", function () {
-      const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
-      root.setAttribute("data-theme", next);
-      localStorage.setItem("personal_ai_theme", next);
-    });
-  }
-
   // Drawer menu handling
   const drawer = document.getElementById("navDrawer");
   const backdrop = document.getElementById("drawerBackdrop");

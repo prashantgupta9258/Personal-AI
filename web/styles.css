@@ -14,21 +14,6 @@
   --radius: 16px;
 }
 
-html[data-theme="dark"] {
-  --bg: #0b1220;
-  --bg-tinted: #111b2e;
-  --surface: #152238;
-  --text: #f1f5f9;
-  --text-muted: #94a3b8;
-  --border: #243552;
-  --primary: #2dd4bf;
-  --primary-fg: #042f2e;
-  --accent: #2dd4bf;
-  --accent-soft: rgba(45, 212, 191, 0.16);
-  --accent-fg: #5eead4;
-  --shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
-}
-
 * {
   box-sizing: border-box;
 }
@@ -143,9 +128,6 @@ code {
   height: 22px;
   fill: currentColor;
 }
-
-html[data-theme="light"] .icon-sun { display: none; }
-html[data-theme="dark"] .icon-moon { display: none; }
 
 /* Buttons */
 .btn {
