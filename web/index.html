@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0F172A" />
+  <meta name="description" content="Download Personal AI for Android — offline local AI chat, document-based email writer, coding assistant, OCR, PDF Q&A, and 7-day auto-cleanup storage saver." />
+  <title>Personal AI — Download for Android</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar" role="banner">
+    <div class="topbar-inner">
+      <button
+        id="menuOpenBtn"
+        class="icon-btn"
+        type="button"
+        aria-label="Open menu"
+        aria-controls="navDrawer"
+        aria-expanded="false"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z"/></svg>
+      </button>
+
+      <a href="#top" class="brand" aria-label="Personal AI Home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z"/></svg>
+        </span>
+        <span class="brand-text">
+          <strong>Personal AI</strong>
+          <small>Local-first Android</small>
+        </span>
+      </a>
+
+      <div class="topbar-actions">
+        <button
+          id="headerDownloadBtn"
+          class="btn btn-primary btn-compact"
+          type="button"
+          data-action="download-apk"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.59l3.3-3.3 1.4 1.42L12 16.41l-4.7-4.7 1.4-1.42 3.3 3.3V3h2zM5 18h14v2H5v-2z"/></svg>
+          <span>Download App</span>
+        </button>
+        <button
+          id="themeToggleBtn"
+          class="icon-btn"
+          type="button"
+          aria-label="Toggle dark mode"
+        >
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1111.21 3a7 7 0 009.79 9.79z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7a5 5 0 100 10 5 5 0 000-10zm0-5h0v3m0 14v3M4.22 4.22l2.12 2.12m11.32 11.32l2.12 2.12M2 12h3m14 0h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Slide-out Navigation Menu -->
+  <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
+  <aside
+    id="navDrawer"
+    class="drawer"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Main Menu"
+    aria-hidden="true"
+  >
+    <div class="drawer-head">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z"/></svg>
+        </span>
+        <span class="brand-text">
+          <strong>Personal AI</strong>
+          <small id="drawerVersionLabel">v1.0 · Android</small>
+        </span>
+      </div>
+      <button id="menuCloseBtn" class="icon-btn" type="button" aria-label="Close menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.3 5.71L12 12l6.3 6.29-1.41 1.42L10.59 13.4 4.29 19.71 2.88 18.3 9.17 12 2.88 5.71 4.29 4.29l6.3 6.3 6.29-6.3z"/></svg>
+      </button>
+    </div>
+
+    <div class="drawer-download-card">
+      <span class="badge-chip">Android App</span>
+      <h3>Download on Mobile</h3>
+      <p id="drawerApkMeta">~124 MB APK · Android 7.0+</p>
+      <button class="btn btn-primary btn-full" type="button" data-action="download-apk">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.59l3.3-3.3 1.4 1.42L12 16.41l-4.7-4.7 1.4-1.42 3.3 3.3V3h2zM5 18h14v2H5v-2z"/></svg>
+        <span>Download App (.apk)</span>
+      </button>
+    </div>
+
+    <nav class="drawer-nav" aria-label="Portal sections">
+      <a href="#features" class="drawer-link" data-close-drawer>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8 5.8 21.3l2.4-7.4L2 9.4h7.6L12 2z"/></svg>
+        <span>Features</span>
+      </a>
+      <a href="#requirements" class="drawer-link" data-close-drawer>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 1H7a2 2 0 00-2 2v18a2 2 0 002 2h10a2 2 0 002-2V3a2 2 0 00-2-2zm0 18H7V5h10v14z"/></svg>
+        <span>Mobile Requirements</span>
+      </a>
+      <a href="#install" class="drawer-link" data-close-drawer>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+        <span>How to Install</span>
+      </a>
+      <a href="#storage" class="drawer-link" data-close-drawer>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19a2 2 0 002 2h8a2 2 0 002-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+        <span>7-Day Auto-Delete</span>
+      </a>
+      <a id="drawerReleasesLink" href="#install" class="drawer-link" target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56v-2c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.18 1.18a11.08 11.08 0 015.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.58.23 2.75.11 3.04.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.13v3.16c0 .31.21.68.8.56A11.51 11.51 0 0023.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+        <span>GitHub Releases</span>
+      </a>
+    </nav>
+
+    <div class="drawer-footer">
+      <p>Private, offline-capable AI assistant powered by on-device models.</p>
+    </div>
+  </aside>
+
+  <main id="top" class="page">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="hero-content">
+        <span class="pill">Offline-first Android AI</span>
+        <h1>Personal AI for your Android phone.</h1>
+        <p class="hero-subtitle">
+          Normal chat, document-based email writer, coding assistant, offline OCR, PDF Q&amp;A,
+          and built-in <strong>7-day auto-delete</strong> so your phone storage stays light.
+        </p>
+
+        <div class="hero-cta">
+          <button class="btn btn-primary btn-lg" type="button" data-action="download-apk">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.59l3.3-3.3 1.4 1.42L12 16.41l-4.7-4.7 1.4-1.42 3.3 3.3V3h2zM5 18h14v2H5v-2z"/></svg>
+            <span>Download Android App (.apk)</span>
+          </button>
+          <a class="btn btn-secondary btn-lg" href="#install">How to install</a>
+        </div>
+
+        <p id="heroApkMeta" class="hero-note">
+          Android 7.0+ · 64-bit ARM recommended · 3–4 GB+ RAM · ~124 MB APK
+        </p>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features" class="section">
+      <h2>Everything runs locally on your phone</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>Normal Chat + Smart Task Mode</h3>
+          <p>Automatically detects letters, coding tasks (including <code>WAP</code>), and Hinglish questions for cleaner, structured replies.</p>
+        </article>
+        <article class="card">
+          <h3>Writing Mail Studio (Top AI Tool)</h3>
+          <p>Upload documents and add conditions to draft polished, ready-to-send emails directly from AI Tools.</p>
+        </article>
+        <article class="card">
+          <h3>15 Offline AI Tools</h3>
+          <p>Coding Assistant (11 languages), Math Solver, Translator, Grammar, Summarizer, Study Notes, Q&amp;A, and more.</p>
+        </article>
+        <article class="card">
+          <h3>Documents &amp; Image OCR</h3>
+          <p>Read PDF, DOCX, TXT, and CSV files locally and extract text from photos offline with ML Kit OCR.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Storage & 7-day auto-delete -->
+    <section id="storage" class="section section-tinted">
+      <h2>Storage Optimized by Default</h2>
+      <div class="grid grid-3">
+        <article class="card">
+          <h3>7-Day Auto-Delete</h3>
+          <p>Chats, photos, and PDFs older than 7 days auto-delete on startup. You can switch to 14 days, 30 days, or Off inside Storage Management.</p>
+        </article>
+        <article class="card">
+          <h3>Smart Compression</h3>
+          <p>Large photos (&gt;1.5 MB) and thumbnails are compressed automatically so gallery attachments don't bloat device storage.</p>
+        </article>
+        <article class="card">
+          <h3>Zero Orphan Leaks</h3>
+          <p>Deleting chats also cleans attached files and compacts the local database automatically while keeping your AI models safe.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Mobile Requirements -->
+    <section id="requirements" class="section">
+      <h2>Mobile Requirements</h2>
+      <div class="req-table-wrap">
+        <table class="req-table">
+          <tbody>
+            <tr>
+              <th>Android Version</th>
+              <td>Android 7.0 (API 24) or higher</td>
+            </tr>
+            <tr>
+              <th>Processor</th>
+              <td>64-bit ARM (<code>arm64-v8a</code>) recommended</td>
+            </tr>
+            <tr>
+              <th>RAM</th>
+              <td>3–4 GB for default <code>Qwen3 0.6B Fast</code> · 6 GB+ for <code>Qwen2.5 1.5B</code> · 8–12 GB for Vision models</td>
+            </tr>
+            <tr>
+              <th>Free Storage</th>
+              <td>~600 MB free (124 MB APK + 331 MB starter model + headroom)</td>
+            </tr>
+            <tr>
+              <th>Internet</th>
+              <td>Only for first-time model download (and optional Gmail sending)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Install Steps -->
+    <section id="install" class="section section-tinted">
+      <h2>How to Install on Android Phone</h2>
+      <ol class="steps">
+        <li>
+          <strong>Open Menu or tap Download</strong>
+          <span>Tap <em>Download Android App (.apk)</em> from the top bar, hero button, or slide-out Menu (<code>☰</code>).</span>
+        </li>
+        <li>
+          <strong>Allow unknown apps</strong>
+          <span>When Android asks, allow your browser or Files app to <em>Install unknown apps</em>.</span>
+        </li>
+        <li>
+          <strong>Install &amp; open Personal AI</strong>
+          <span>Tap the downloaded <code>personal-ai.apk</code> file to install. On first launch with internet, the lightweight local starter model sets up automatically.</span>
+        </li>
+      </ol>
+      <div class="inline-actions">
+        <button class="btn btn-primary" type="button" data-action="download-apk">Download APK Now</button>
+        <a id="sectionReleasesLink" class="btn btn-secondary" href="https://github.com" target="_blank" rel="noopener noreferrer">Open GitHub Releases</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Personal AI · Local-first Android Assistant · Deployed for Android, GitHub &amp; Vercel</p>
+  </footer>
+
+  <!-- Download Info / Fallback Modal -->
+  <div id="downloadModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="downloadModalTitle" hidden>
+    <div class="modal-card">
+      <h3 id="downloadModalTitle">Download Personal AI for Android</h3>
+      <p id="downloadModalBody">Preparing your Android APK download from GitHub Releases.</p>
+      <div class="modal-actions">
+        <a id="modalDirectLink" class="btn btn-primary" href="#" target="_blank" rel="noopener noreferrer">Download APK</a>
+        <button id="modalCloseBtn" class="btn btn-secondary" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

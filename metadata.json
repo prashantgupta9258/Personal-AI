@@ -1,0 +1,6 @@
+{
+  "name": "Personal AI",
+  "description": "A private, offline-ready Android AI assistant workspace with local SQLite persistence, rich chat interface, attachments, and modular engine architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

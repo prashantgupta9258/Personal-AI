@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">Personal AI</string>
+    <string name="home_greeting">How can I help you today?</string>
+    <string name="home_subtitle">Your private, offline-first AI workspace. Chat, OCR, documents, email drafts, and AI tools run locally on this device using LiteRT-LM.</string>
+    <string name="engine_status_not_configured">Engine Not Ready</string>
+    <string name="engine_status_offline">Offline</string>
+    <string name="engine_status_online">Online</string>
+    <string name="cd_open_drawer">Open navigation menu</string>
+    <string name="cd_open_settings">Open settings</string>
+    <string name="cd_app_logo">Personal AI emblem</string>
+    <string name="cd_send_message">Send message</string>
+    <string name="cd_stop_generation">Stop generation</string>
+    <string name="cd_add_attachment">Add attachment</string>
+    <string name="cd_pick_image">Attach image</string>
+    <string name="cd_pick_document">Attach document</string>
+    <string name="cd_remove_attachment">Remove attachment</string>
+    <string name="cd_copy_message">Copy message</string>
+    <string name="cd_regenerate_response">Regenerate response</string>
+    <string name="cd_edit_message">Edit message</string>
+    <string name="cd_scroll_bottom">Scroll to bottom</string>
+    <string name="cd_more_options">More options</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="cd_navigate_back">Navigate back</string>
+</resources>
+

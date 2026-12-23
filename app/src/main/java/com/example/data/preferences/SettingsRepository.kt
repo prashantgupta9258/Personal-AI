@@ -1,0 +1,134 @@
+package com.example.data.preferences
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.domain.model.AppSettings
+import com.example.domain.model.ThemeMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
+  name = "personal_ai_settings"
+)
+
+class SettingsRepository(private val context: Context) {
+
+  private object Keys {
+    val THEME_MODE = stringPreferencesKey("theme_mode")
+    val LANGUAGE = stringPreferencesKey("language")
+    val DEFAULT_MODEL_ID = stringPreferencesKey("default_model_id")
+    val PREFER_OFFLINE = booleanPreferencesKey("prefer_offline_mode")
+    val AUTO_CACHE_ASSETS = booleanPreferencesKey("auto_cache_assets")
+    val SAVE_CHAT_HISTORY = booleanPreferencesKey("save_chat_history")
+    val STRIP_METADATA = booleanPreferencesKey("strip_attachment_metadata")
+    val SEND_WITH_ENTER = booleanPreferencesKey("send_with_enter")
+    val SHOW_TIMESTAMPS = booleanPreferencesKey("show_timestamps")
+    val TEMPERATURE = floatPreferencesKey("inference_temperature")
+    val MAX_OUTPUT_TOKENS = intPreferencesKey("inference_max_output_tokens")
+    val CONTEXT_LENGTH = intPreferencesKey("inference_context_length")
+    val PREFER_GPU = booleanPreferencesKey("inference_prefer_gpu")
+    val LONG_TERM_MEMORY = booleanPreferencesKey("long_term_memory_enabled")
+    val STARTER_MODEL_SETUP_DONE = booleanPreferencesKey("starter_model_auto_setup_done")
+    val AUTO_DELETE_DAYS = intPreferencesKey("auto_delete_days")
+  }
+
+  val settings: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
+    val themeName = prefs[Keys.THEME_MODE] ?: ThemeMode.LIGHT.name
+    AppSettings(
+      themeMode = runCatching { ThemeMode.valueOf(themeName) }.getOrDefault(ThemeMode.LIGHT),
+      language = prefs[Keys.LANGUAGE] ?: "English",
+      defaultModelId = prefs[Keys.DEFAULT_MODEL_ID] ?: "qwen3-0.6b-nothink-int4",
+      preferOfflineMode = prefs[Keys.PREFER_OFFLINE] ?: true,
+      autoCacheAssets = prefs[Keys.AUTO_CACHE_ASSETS] ?: true,
+      saveChatHistory = prefs[Keys.SAVE_CHAT_HISTORY] ?: true,
+      stripAttachmentMetadata = prefs[Keys.STRIP_METADATA] ?: true,
+      sendWithEnter = prefs[Keys.SEND_WITH_ENTER] ?: true,
+      showTimestamps = prefs[Keys.SHOW_TIMESTAMPS] ?: true,
+      temperature = (prefs[Keys.TEMPERATURE] ?: 0.5f).coerceIn(0.0f, 1.5f),
+      maxOutputTokens = (prefs[Keys.MAX_OUTPUT_TOKENS] ?: 384).coerceIn(128, 2048),
+      contextLength = (prefs[Keys.CONTEXT_LENGTH] ?: 2048).coerceIn(1024, 4096),
+      preferGpuBackend = prefs[Keys.PREFER_GPU] ?: true,
+      longTermMemoryEnabled = prefs[Keys.LONG_TERM_MEMORY] ?: true,
+      autoDeleteDays = (prefs[Keys.AUTO_DELETE_DAYS] ?: 7).coerceIn(0, 365),
+    )
+  }
+
+  suspend fun setThemeMode(mode: ThemeMode) {
+    context.settingsDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+  }
+
+  suspend fun setLanguage(language: String) {
+    context.settingsDataStore.edit { it[Keys.LANGUAGE] = language }
+  }
+
+  suspend fun setDefaultModelId(modelId: String) {
+    context.settingsDataStore.edit { it[Keys.DEFAULT_MODEL_ID] = modelId }
+  }
+
+  suspend fun setPreferOfflineMode(enabled: Boolean) {
+    context.settingsDataStore.edit { it[Keys.PREFER_OFFLINE] = enabled }
+  }
+
+  suspend fun setAutoCacheAssets(enabled: Boolean) {
+    context.settingsDataStore.edit { it[Keys.AUTO_CACHE_ASSETS] = enabled }
+  }
+
+  suspend fun setSaveChatHistory(enabled: Boolean) {
+    context.settingsDataStore.edit { it[Keys.SAVE_CHAT_HISTORY] = enabled }
+  }
+
+  suspend fun setStripAttachmentMetadata(enabled: Boolean) {
+    context.settingsDataStore.edit { it[Keys.STRIP_METADATA] = enabled }
+  }
+
+  suspend fun setSendWithEnter(enabled: Boolean) {
+    context.settingsDataStore.edit { it[Keys.SEND_WITH_ENTER] = enabled }
+  }
+
+  suspend fun setShowTimestamps(enabled: Boolean) {
+    context.settingsDataStore.edit { it[Keys.SHOW_TIMESTAMPS] = enabled }
+  }
+
+  suspend fun setTemperature(value: Float) {
+    context.settingsDataStore.edit { it[Keys.TEMPERATURE] = value.coerceIn(0.0f, 1.5f) }
+  }
+
+  suspend fun setMaxOutputTokens(tokens: Int) {
+    context.settingsDataStore.edit { it[Keys.MAX_OUTPUT_TOKENS] = tokens.coerceIn(128, 2048) }
+  }
+
+  suspend fun setContextLength(tokens: Int) {
+    context.settingsDataStore.edit { it[Keys.CONTEXT_LENGTH] = tokens.coerceIn(1024, 4096) }
+  }
+
+  suspend fun setPreferGpuBackend(enabled: Boolean) {
+    context.settingsDataStore.edit { it[Keys.PREFER_GPU] = enabled }
+  }
+
+  suspend fun setLongTermMemoryEnabled(enabled: Boolean) {
+    context.settingsDataStore.edit { it[Keys.LONG_TERM_MEMORY] = enabled }
+  }
+
+  suspend fun isStarterModelSetupDone(): Boolean =
+    context.settingsDataStore.data.first()[Keys.STARTER_MODEL_SETUP_DONE] ?: false
+
+  suspend fun setStarterModelSetupDone(done: Boolean) {
+    context.settingsDataStore.edit { it[Keys.STARTER_MODEL_SETUP_DONE] = done }
+  }
+
+  suspend fun setAutoDeleteDays(days: Int) {
+    context.settingsDataStore.edit { it[Keys.AUTO_DELETE_DAYS] = days.coerceIn(0, 365) }
+  }
+
+  suspend fun resetDefaults() {
+    context.settingsDataStore.edit { it.clear() }
+  }
+}

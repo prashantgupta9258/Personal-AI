@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Exclude Keystore-encrypted Gmail OAuth store and large local AI/cache binaries -->
+    <exclude domain="sharedpref" path="personal_ai_gmail_secure_store.xml" />
+    <exclude domain="file" path="models/" />
+    <exclude domain="file" path="vision_cache/" />
+    <exclude domain="file" path="email_attachments/" />
+</full-backup-content>
