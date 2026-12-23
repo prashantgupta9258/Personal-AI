@@ -98,9 +98,7 @@
             "APK file is not available on this deployment yet (" +
               "HTTP " +
               res.status +
-              "). Re-push web/downloads/" +
-              apkFileName +
-              " and redeploy, or use GitHub Releases.",
+              "). Push apk-parts/ to GitHub and redeploy Vercel (or open GitHub Releases).",
             "is-error"
           );
           return;
@@ -192,9 +190,7 @@
       if (modalBody) {
         modalBody.textContent =
           (apkFailureReason ? apkFailureReason + " " : "") +
-          "Push web/downloads/" +
-          apkFileName +
-          " to GitHub and redeploy Vercel, or try downloading from GitHub Releases below.";
+          "Push apk-parts/ to GitHub and redeploy Vercel (do not override Build Command in Vercel Settings), or try GitHub Releases below.";
       }
       modalDirectLink.setAttribute("href", releaseApkUrl);
       modalDirectLink.removeAttribute("download");

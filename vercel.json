@@ -1,6 +1,6 @@
 {
   "cleanUrls": true,
-  "buildCommand": "",
+  "buildCommand": "mkdir -p web/downloads && cat apk-parts/personal-ai.apk.part* > web/downloads/personal-ai.apk && test $(wc -c < web/downloads/personal-ai.apk) -gt 10000000 && ls -lh web/downloads/personal-ai.apk",
   "outputDirectory": "web",
   "headers": [
     {

@@ -5,6 +5,7 @@ on:
     branches: ["main", "master"]
     paths:
       - "web/**"
+      - "apk-parts/**"
       - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 
@@ -26,6 +27,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Assemble downloadable APK from parts
+        run: |
+          mkdir -p web/downloads
+          cat apk-parts/personal-ai.apk.part* > web/downloads/personal-ai.apk
+          test "$(wc -c < web/downloads/personal-ai.apk)" -gt 10000000
+          ls -lh web/downloads/personal-ai.apk
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
