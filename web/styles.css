@@ -84,17 +84,19 @@ code {
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: var(--accent-soft);
-  color: var(--accent-fg);
+  background: transparent;
   display: grid;
   place-items: center;
   flex-shrink: 0;
+  overflow: hidden;
 }
 
-.brand-mark svg {
-  width: 20px;
-  height: 20px;
-  fill: currentColor;
+.brand-logo {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  border-radius: 10px;
 }
 
 .brand-text {
