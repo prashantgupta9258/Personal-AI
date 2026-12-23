@@ -1,7 +1,4 @@
 {
-  "version": 2,
-  "name": "personal-ai-portal",
-  "public": true,
   "cleanUrls": true,
   "buildCommand": "",
   "outputDirectory": "web",
