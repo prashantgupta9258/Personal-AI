@@ -59,7 +59,7 @@
       " · 64-bit ARM · " +
       (cfg.minRam || "3–4 GB+ RAM") +
       " · " +
-      (cfg.apkSizeLabel || "~70 MB APK");
+      (cfg.apkSizeLabel || "~69 MB APK");
   }
 
   const statusNote = document.getElementById("downloadStatusNote");
@@ -183,7 +183,7 @@
   function showDownloadModal(mode) {
     setDrawerOpen(false);
     if (!modal || !modalDirectLink) return;
-    const sizeText = detectedSizeLabel || "~70 MB";
+    const sizeText = detectedSizeLabel || "~69 MB";
 
     if (mode === "missing") {
       if (modalTitle) modalTitle.textContent = "APK not found on this host";
