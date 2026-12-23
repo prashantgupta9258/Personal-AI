@@ -14,10 +14,32 @@
     return DEFAULT_REPO;
   }
 
+  function toAbsoluteUrl(rawUrl) {
+    try {
+      return new URL(rawUrl, window.location.href).href;
+    } catch (_err) {
+      return rawUrl;
+    }
+  }
+
+  function formatMb(bytes) {
+    const mb = bytes / (1024 * 1024);
+    return mb >= 10 ? Math.round(mb) + " MB" : mb.toFixed(1) + " MB";
+  }
+
   const repo = resolveGitHubRepo();
   const apkFileName = cfg.apkFileName || "personal-ai.apk";
   const releasesPageUrl = "https://github.com/" + repo + "/releases";
-  const apkUrl = (cfg.customApkDownloadUrl || "").trim() || "./downloads/" + apkFileName;
+  const releaseApkUrl =
+    (cfg.releaseApkUrl || "").trim() ||
+    "https://github.com/" + repo + "/releases/latest/download/" + apkFileName;
+  const rawApkUrl = (cfg.customApkDownloadUrl || "").trim() || "./downloads/" + apkFileName;
+  const apkUrl = toAbsoluteUrl(rawApkUrl);
+
+  // State of hosted APK verification: "unknown" | "ok" | "missing"
+  let apkState = "unknown";
+  let apkFailureReason = "";
+  let detectedSizeLabel = "";
 
   // Populate dynamic labels
   const drawerVersion = document.getElementById("drawerVersionLabel");
@@ -40,6 +62,16 @@
       (cfg.apkSizeLabel || "~70 MB APK");
   }
 
+  const statusNote = document.getElementById("downloadStatusNote");
+
+  function updateStatusNote(message, kind) {
+    if (!statusNote) return;
+    statusNote.textContent = message;
+    statusNote.classList.remove("is-ok", "is-error");
+    if (kind) statusNote.classList.add(kind);
+    statusNote.hidden = !message;
+  }
+
   // Bind every external GitHub Releases and direct APK link explicitly
   ["drawerReleasesLink", "sectionReleasesLink", "modalReleasesLink"].forEach(function (id) {
     const el = document.getElementById(id);
@@ -52,6 +84,73 @@
       el.setAttribute("download", apkFileName);
     }
   });
+
+  // Non-blocking HEAD check on HTTP(S) hosts so users immediately see if a deployment
+  // is missing downloads/personal-ai.apk or mistakenly returning HTML instead of an APK.
+  function verifyHostedApk() {
+    if (!/^https?:$/i.test(window.location.protocol)) return Promise.resolve();
+    return fetch(apkUrl, { method: "HEAD", cache: "no-store" })
+      .then(function (res) {
+        if (!res.ok) {
+          apkState = "missing";
+          apkFailureReason = "Server returned HTTP " + res.status + " for " + apkFileName + ".";
+          updateStatusNote(
+            "APK file is not available on this deployment yet (" +
+              "HTTP " +
+              res.status +
+              "). Re-push web/downloads/" +
+              apkFileName +
+              " and redeploy, or use GitHub Releases.",
+            "is-error"
+          );
+          return;
+        }
+        const contentType = (res.headers.get("content-type") || "").toLowerCase();
+        if (contentType.includes("text/html")) {
+          apkState = "missing";
+          apkFailureReason = "The server returned a webpage instead of the APK file.";
+          updateStatusNote(
+            "Download misconfigured: server returned HTML instead of " +
+              apkFileName +
+              ". Ensure web/downloads/" +
+              apkFileName +
+              " is deployed.",
+            "is-error"
+          );
+          return;
+        }
+        const contentLength = parseInt(res.headers.get("content-length") || "0", 10);
+        if (contentLength > 0 && contentLength < 1024 * 1024) {
+          apkState = "missing";
+          apkFailureReason = "The hosted APK file looks incomplete (" + formatMb(contentLength) + ").";
+          updateStatusNote(
+            "Hosted APK looks incomplete (" +
+              formatMb(contentLength) +
+              "). Re-upload web/downloads/" +
+              apkFileName +
+              " and redeploy.",
+            "is-error"
+          );
+          return;
+        }
+        apkState = "ok";
+        apkFailureReason = "";
+        if (contentLength > 0) {
+          detectedSizeLabel = formatMb(contentLength);
+          const sectionBtn = document.getElementById("sectionDownloadLink");
+          if (sectionBtn) {
+            sectionBtn.textContent = "Download APK Now (" + detectedSizeLabel + ")";
+          }
+          if (drawerMeta) {
+            drawerMeta.textContent =
+              detectedSizeLabel + " APK (Android 64-bit) · " + (cfg.minAndroid || "Android 7.0+");
+          }
+        }
+      })
+      .catch(function () {
+        // Ignore network/CORS errors during passive probe so normal <a> downloads still work.
+      });
+  }
 
   // Drawer menu handling
   const drawer = document.getElementById("navDrawer");
@@ -75,16 +174,49 @@
     el.addEventListener("click", function () { setDrawerOpen(false); });
   });
 
-  // Show non-blocking install guidance modal while the native <a> download runs
+  // Modal handling
   const modal = document.getElementById("downloadModal");
+  const modalTitle = document.getElementById("downloadModalTitle");
+  const modalBody = document.getElementById("downloadModalBody");
   const modalDirectLink = document.getElementById("modalDirectLink");
+  const modalReleasesLink = document.getElementById("modalReleasesLink");
   const modalCloseBtn = document.getElementById("modalCloseBtn");
 
-  function showInstallGuide() {
+  function showDownloadModal(mode) {
     setDrawerOpen(false);
     if (!modal || !modalDirectLink) return;
-    modalDirectLink.setAttribute("href", apkUrl);
-    modalDirectLink.setAttribute("download", apkFileName);
+    const sizeText = detectedSizeLabel || "~70 MB";
+
+    if (mode === "missing") {
+      if (modalTitle) modalTitle.textContent = "APK not found on this host";
+      if (modalBody) {
+        modalBody.textContent =
+          (apkFailureReason ? apkFailureReason + " " : "") +
+          "Push web/downloads/" +
+          apkFileName +
+          " to GitHub and redeploy Vercel, or try downloading from GitHub Releases below.";
+      }
+      modalDirectLink.setAttribute("href", releaseApkUrl);
+      modalDirectLink.removeAttribute("download");
+      modalDirectLink.setAttribute("target", "_blank");
+      modalDirectLink.setAttribute("rel", "noopener noreferrer");
+      modalDirectLink.textContent = "Try GitHub Release APK";
+      if (modalReleasesLink) modalReleasesLink.href = releasesPageUrl;
+    } else {
+      if (modalTitle) modalTitle.textContent = "Downloading Personal AI (.apk)";
+      if (modalBody) {
+        modalBody.textContent =
+          "Your download (" +
+          sizeText +
+          ' Android 64-bit APK) has started. After it finishes, tap personal-ai.apk and allow "Install unknown apps" if asked.';
+      }
+      modalDirectLink.setAttribute("href", apkUrl);
+      modalDirectLink.setAttribute("download", apkFileName);
+      modalDirectLink.removeAttribute("target");
+      modalDirectLink.removeAttribute("rel");
+      modalDirectLink.textContent = "Download Again";
+      if (modalReleasesLink) modalReleasesLink.href = releasesPageUrl;
+    }
     modal.hidden = false;
   }
 
@@ -93,9 +225,16 @@
   }
 
   document.querySelectorAll("[data-action='download-apk']").forEach(function (el) {
-    el.addEventListener("click", function () {
-      // Do NOT preventDefault — let the browser start downloading personal-ai.apk immediately
-      setTimeout(showInstallGuide, 120);
+    el.addEventListener("click", function (e) {
+      if (apkState === "missing") {
+        e.preventDefault();
+        showDownloadModal("missing");
+        return;
+      }
+      // Do NOT preventDefault — let the browser perform a native resumable download.
+      setTimeout(function () {
+        showDownloadModal(apkState === "missing" ? "missing" : "started");
+      }, 150);
     });
   });
 
@@ -112,4 +251,6 @@
       closeDownloadModal();
     }
   });
+
+  verifyHostedApk();
 })();

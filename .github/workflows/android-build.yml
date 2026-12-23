@@ -68,10 +68,25 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 
-      - name: Prepare downloadable APK artifact
+      - name: Prepare downloadable APK artifact (phone-only arm64-v8a)
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/personal-ai.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/personal-ai-unsigned.apk
+          zip -q -d dist/personal-ai-unsigned.apk "lib/x86/*" "lib/x86_64/*" "lib/armeabi-v7a/*" "META-INF/*.SF" "META-INF/*.RSA" "META-INF/*.MF" || true
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
+          "$BUILD_TOOLS_DIR/zipalign" -P 16 -f 4 dist/personal-ai-unsigned.apk dist/personal-ai-aligned.apk
+          "$BUILD_TOOLS_DIR/apksigner" sign \
+            --ks debug.keystore \
+            --ks-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --key-pass pass:android \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out dist/personal-ai.apk \
+            dist/personal-ai-aligned.apk
+          "$BUILD_TOOLS_DIR/apksigner" verify dist/personal-ai.apk
+          rm -f dist/personal-ai-unsigned.apk dist/personal-ai-aligned.apk
           ls -lh dist/personal-ai.apk
 
       - name: Upload APK artifact

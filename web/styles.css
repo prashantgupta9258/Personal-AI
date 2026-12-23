@@ -512,6 +512,34 @@ code {
   justify-content: flex-end;
 }
 
+.modal-hint {
+  margin: -10px 0 18px !important;
+  font-size: 0.84rem !important;
+  color: var(--text-muted);
+}
+
+.download-status {
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 0.88rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.download-status.is-error {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.download-status.is-ok {
+  border-color: #99f6e4;
+  background: #f0fdfa;
+  color: #115e59;
+}
+
 @media (max-width: 540px) {
   #headerDownloadBtn span {
     display: none;

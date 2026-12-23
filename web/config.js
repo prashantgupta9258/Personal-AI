@@ -13,4 +13,5 @@ window.PERSONAL_AI_CONFIG = {
   // Direct APK hosted inside web/downloads/personal-ai.apk so downloads work
   // immediately on Vercel & GitHub Pages even if the GitHub repo is private.
   customApkDownloadUrl: "./downloads/personal-ai.apk",
+  releaseApkUrl: "https://github.com/prashantgupta9258/Personal-AI/releases/latest/download/personal-ai.apk",
 };
