@@ -71,30 +71,10 @@ jobs:
       - name: Prepare downloadable APK artifact (arm64-v8a for phones & tablets)
         run: |
           mkdir -p dist
-          python3 - << 'PY'
-          import zipfile
-
-          src = "app/build/outputs/apk/debug/app-debug.apk"
-          dst = "dist/personal-ai-unsigned.apk"
-          skip_prefixes = ("lib/x86/", "lib/x86_64/", "lib/armeabi-v7a/")
-          skip_exts = (".SF", ".RSA", ".DSA", ".EC")
-
-          with zipfile.ZipFile(src, "r") as zin, zipfile.ZipFile(dst, "w") as zout:
-              for info in zin.infolist():
-                  name = info.filename
-                  if name.startswith(skip_prefixes):
-                      continue
-                  upper = name.upper()
-                  if upper.startswith("META-INF/") and (upper.endswith(skip_exts) or upper == "META-INF/MANIFEST.MF"):
-                      continue
-                  data = zin.read(name)
-                  new_info = zipfile.ZipInfo(filename=name, date_time=(1981, 1, 1, 1, 1, 0))
-                  new_info.compress_type = info.compress_type
-                  new_info.create_system = 0
-                  new_info.external_attr = 0
-                  new_info.flag_bits = 0
-                  zout.writestr(new_info, data)
-          PY
+          cp app/build/outputs/apk/debug/app-debug.apk dist/personal-ai-unsigned.apk
+          zip -q -d dist/personal-ai-unsigned.apk \
+            'lib/x86/*' 'lib/x86_64/*' 'lib/armeabi-v7a/*' \
+            'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' 'META-INF/MANIFEST.MF' || true
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
           "$BUILD_TOOLS_DIR/zipalign" -P 16 -f 4 dist/personal-ai-unsigned.apk dist/personal-ai-aligned.apk
           "$BUILD_TOOLS_DIR/apksigner" sign \
@@ -103,9 +83,11 @@ jobs:
             --ks-key-alias androiddebugkey \
             --key-pass pass:android \
             --min-sdk-version 24 \
+            --alignment-preserved \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
+            --v4-signing-enabled false \
             --out dist/personal-ai.apk \
             dist/personal-ai-aligned.apk
           unzip -tq dist/personal-ai.apk
@@ -113,7 +95,7 @@ jobs:
           "$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 24 --verbose dist/personal-ai.apk
           "$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 21 dist/personal-ai.apk
           "$BUILD_TOOLS_DIR/aapt2" dump badging dist/personal-ai.apk | head -n 5
-          rm -f dist/personal-ai-unsigned.apk dist/personal-ai-aligned.apk
+          rm -f dist/personal-ai-unsigned.apk dist/personal-ai-aligned.apk dist/personal-ai.apk.idsig
           ls -lh dist/personal-ai.apk
           sha256sum dist/personal-ai.apk
 

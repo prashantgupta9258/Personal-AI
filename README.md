@@ -4,9 +4,9 @@
 
 ## Latest APK Build (`v1.4.1`, `versionCode 6`)
 
-- **Size:** `~68 MB` (`71,131,789` bytes, 64-bit `arm64-v8a`, clean repack + 16KB aligned + v1/v2/v3 signed)
+- **Size:** `~72 MB` (`74,982,029` bytes, 64-bit `arm64-v8a`, native `zip -d` + 16KB zero-padded `zipalign` + `apksigner --alignment-preserved` v1/v2/v3 signed)
 - **Chunks:** `apk-parts/personal-ai.apk.part00` .. `part07` (8 chunks, `< 9.5 MB` each, protected by `.gitattributes` binary rules)
-- **SHA-256:** `2322a7341ec98ea67d4dba04733493d2ede4c3005857149240ecfbaddb77bd98`
+- **SHA-256:** `cd942c3a06b97ae2c9d9d921fd0f488360d3cfbcc605495e9089b5d387ce4d3f`
 - **Runtime:** `LiteRT-LM 0.21.0` (supports Gemma 4 `.litertlm` format `1.9.0` externalized `TFLiteWeights` with automatic cache cleanup and CPU/text-only fallbacks)
 - **Master Upgrade (v1.4):** Attachment size/path hardening, OOXML ZIP entry-flood guards, SHA-256 duplicate document detection, `LocalVectorIndex` `maxGrams` fix + new bilingual concept clusters, bilingual follow-up language inheritance, fabricated confidence % scrubbing, multi-part completeness checks, Hinglish contradiction detection, and read-only code security warnings (incl. Go, Rust, SQL, HTML, PHP, Dart, Swift)
 - **Default Auto-Download Model:** `Gemma 4 E2B Instruct` (`~2.3 GB` / `2.48 GB` decimal, Vision + Text, Apache 2.0, ungated)
@@ -51,7 +51,7 @@ Vercel hosts the fast **Personal AI Download Portal** (`web/`), and `vercel.json
 
 ## 3. Install / Build on Android Phone or Tablet
 
-- **Users:** Download `personal-ai.apk` (~68 MB) from the Vercel/GitHub portal or GitHub Releases, allow **Install unknown apps**, and tap the APK to install. On first launch with Wi-Fi and sufficient storage, **`Gemma 4 E2B Instruct`** (~2.3 GB) downloads automatically. To upgrade later, open **AI Models** and download **`Gemma 4 E4B Instruct`** (~3.25 GB).
+- **Users:** Download `personal-ai.apk` (~72 MB) from the Vercel/GitHub portal or GitHub Releases, allow **Install unknown apps**, and tap the APK to install. On first launch with Wi-Fi and sufficient storage, **`Gemma 4 E2B Instruct`** (~2.3 GB) downloads automatically. To upgrade later, open **AI Models** and download **`Gemma 4 E4B Instruct`** (~3.25 GB).
 - **Developers (Android Studio):** Open the project root in Android Studio, sync Gradle, connect an Android phone or tablet with USB Debugging enabled, and click **Run** (or **Build → Build APK(s)**).
 
 ### Phone & Tablet Requirements
@@ -59,7 +59,7 @@ Vercel hosts the fast **Personal AI Download Portal** (`web/`), and `vercel.json
 - **Devices:** Android phones & tablets (adaptive layout for portrait, landscape & wide screens)
 - **OS & CPU:** Android 7.0 (API 24)+ · 64-bit ARM (`arm64-v8a`)
 - **RAM:** 6 GB+ (**8 GB+ recommended**) for `Gemma 4 E2B Instruct` · 8 GB+ (**12 GB+ recommended**) for `Gemma 4 E4B Instruct`
-- **Free Storage:** ~3.0 GB free for E2B (~68 MB APK + ~2.3 GB model + headroom) · ~4.0 GB for E4B
+- **Free Storage:** ~3.0 GB free for E2B (~72 MB APK + ~2.3 GB model + headroom) · ~4.0 GB for E4B
 - **Supported Files:** PDF (incl. scanned & mixed OCR up to 40 pages), DOCX, XLSX, PPTX, TXT/MD/LOG, CSV/TSV · JPEG, PNG, WEBP (direct Vision + offline OCR)
 - **Auto-Delete:** Chats, photos, and documents auto-delete after **7 days** by default (configurable in **Storage Management**)
 - **Internet:** Zero background usage — first-time model download + optional foreground-only quick facts (~1–5 KB)
