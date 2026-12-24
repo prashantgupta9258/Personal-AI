@@ -9,7 +9,7 @@
   <link rel="icon" href="./favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" sizes="64x64" href="./assets/favicon.png" />
   <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=1.4.1-r2" />
+  <link rel="stylesheet" href="./styles.css?v=1.4.1-r4" />
 </head>
 <body>
   <header class="topbar" role="banner">
@@ -39,7 +39,7 @@
         <a
           id="headerDownloadBtn"
           class="btn btn-primary btn-compact"
-          href="./downloads/personal-ai.apk?v=1.4.1-r2"
+          href="./downloads/personal-ai.apk?v=1.4.1-r4"
           download="personal-ai.apk"
           data-action="download-apk"
         >
@@ -78,8 +78,8 @@
     <div class="drawer-download-card">
       <span class="badge-chip">Phone &amp; Tablet APK</span>
       <h3>Download on Android</h3>
-      <p id="drawerApkMeta">~72 MB APK (arm64-v8a) · +2.3 GB Gemma 4 E2B Instruct · Android 7.0+</p>
-      <a class="btn btn-primary btn-full" href="./downloads/personal-ai.apk?v=1.4.1-r2" download="personal-ai.apk" data-action="download-apk">
+      <p id="drawerApkMeta">~61 MB APK (arm64-v8a + armeabi-v7a) · +2.3 GB Gemma 4 E2B Instruct · Android 7.0+</p>
+      <a class="btn btn-primary btn-full" href="./downloads/personal-ai.apk?v=1.4.1-r4" download="personal-ai.apk" data-action="download-apk">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.59l3.3-3.3 1.4 1.42L12 16.41l-4.7-4.7 1.4-1.42 3.3 3.3V3h2zM5 18h14v2H5v-2z"/></svg>
         <span>Download App (.apk)</span>
       </a>
@@ -131,7 +131,7 @@
         </p>
 
         <div class="hero-cta">
-          <a class="btn btn-primary btn-lg" href="./downloads/personal-ai.apk?v=1.4.1-r2" download="personal-ai.apk" data-action="download-apk">
+          <a class="btn btn-primary btn-lg" href="./downloads/personal-ai.apk?v=1.4.1-r4" download="personal-ai.apk" data-action="download-apk">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.59l3.3-3.3 1.4 1.42L12 16.41l-4.7-4.7 1.4-1.42 3.3 3.3V3h2zM5 18h14v2H5v-2z"/></svg>
             <span>Download Android App (.apk)</span>
           </a>
@@ -139,7 +139,7 @@
         </div>
 
         <p id="heroApkMeta" class="hero-note">
-          Android 7.0+ (API 24) · 64-bit ARM · 6 GB+ RAM (8 GB+ recommended) · ~72 MB APK (+2.3 GB Gemma 4 E2B)
+          Android 7.0+ (API 24) · 64-bit &amp; 32-bit ARM · 6 GB+ RAM (8 GB+ recommended) · ~61 MB APK (+2.3 GB Gemma 4 E2B)
         </p>
         <p id="downloadStatusNote" class="download-status" role="status" aria-live="polite" hidden></p>
       </div>
@@ -211,7 +211,7 @@
             </tr>
             <tr>
               <th>Processor</th>
-              <td>64-bit ARM (<code>arm64-v8a</code>)</td>
+              <td>ARM64 + ARMv7 (<code>arm64-v8a</code> + <code>armeabi-v7a</code>; 64-bit recommended for on-device Gemma 4)</td>
             </tr>
             <tr>
               <th>Default AI Model</th>
@@ -227,7 +227,7 @@
             </tr>
             <tr>
               <th>Free Storage</th>
-              <td>~3.0 GB free for E2B (~72 MB APK + ~2.3 GB model + headroom) · ~4.0 GB for E4B</td>
+              <td>~3.0 GB free for E2B (~61 MB APK + ~2.3 GB model + headroom) · ~4.0 GB for E4B</td>
             </tr>
             <tr>
               <th>Documents &amp; Images</th>
@@ -260,20 +260,19 @@
         </li>
       </ol>
       <div class="inline-actions">
-        <a id="sectionDownloadLink" class="btn btn-primary" href="./downloads/personal-ai.apk?v=1.4.1-r2" download="personal-ai.apk" data-action="download-apk">Download APK Now (~72 MB)</a>
+        <a id="sectionDownloadLink" class="btn btn-primary" href="./downloads/personal-ai.apk?v=1.4.1-r4" download="personal-ai.apk" data-action="download-apk">Download APK Now (~61 MB)</a>
         <a id="sectionReleasesLink" class="btn btn-secondary" href="https://github.com/prashantgupta9258/Personal-AI/releases" target="_blank" rel="noopener noreferrer">Open GitHub Releases</a>
       </div>
       <div class="card" style="margin-top: 20px;">
         <h3>Fix: "Unable to parse this APK file"</h3>
         <p>
-          1) Download in <strong>Chrome</strong> (not WhatsApp/Telegram browser) and confirm file size is <strong>~72 MB (74,982,029 bytes)</strong> (incomplete downloads fail to parse).
-          2) Your phone/tablet must be <strong>64-bit ARM (<code>arm64-v8a</code>)</strong> running <strong>Android 7.0+</strong>.
-          3) Turn on <strong>Automatic date &amp; time</strong> in Settings (required if the certificate start date is ahead of an unsynced clock).
-          4) If an older copy with a different signature is installed, uninstall it first.
-          5) Rebuilt with native <code>zip -d</code> + <code>zipalign -P 16</code> + <code>apksigner --alignment-preserved</code> (pure zero alignment padding, no custom <code>0xD935</code> extra headers).
+          1) Download in <strong>Chrome</strong> (not WhatsApp/Telegram browser) and confirm file size is <strong>~61 MB (63,561,939 bytes)</strong> (incomplete downloads fail to parse).
+          2) Supports both <strong>64-bit ARM (<code>arm64-v8a</code>)</strong> and <strong>32-bit ARM (<code>armeabi-v7a</code>)</strong> phones/tablets on <strong>Android 7.0+</strong>.
+          3) If an older copy with a different signature is installed, uninstall it first.
+          4) Built directly with untouched Gradle AGP packaging (zero post-build <code>zip -d</code> repacking) and R8 size optimization.
         </p>
         <p style="margin-top: 8px; font-size: 0.82rem; word-break: break-all;">
-          SHA-256: <code>cd942c3a06b97ae2c9d9d921fd0f488360d3cfbcc605495e9089b5d387ce4d3f</code>
+          SHA-256: <code>38af795b6c3d0b18c92eafde1f84778b002ffa46d0c1a67cb19207a748ebd4b3</code>
         </p>
       </div>
     </section>
@@ -287,17 +286,17 @@
   <div id="downloadModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="downloadModalTitle" hidden>
     <div class="modal-card">
       <h3 id="downloadModalTitle">Downloading Personal AI (.apk)</h3>
-      <p id="downloadModalBody">Your download (~72 MB Android Phone &amp; Tablet 64-bit APK) has started. After it finishes, tap personal-ai.apk and allow "Install unknown apps" if asked.</p>
+      <p id="downloadModalBody">Your download (~61 MB Android Phone &amp; Tablet APK) has started. After it finishes, tap personal-ai.apk and allow "Install unknown apps" if asked.</p>
       <p class="modal-hint">Tip: If download fails inside WhatsApp, Telegram, or an in-app browser, tap <strong>⋮ → Open in Chrome</strong>.</p>
       <div class="modal-actions">
-        <a id="modalDirectLink" class="btn btn-primary" href="./downloads/personal-ai.apk?v=1.4.1-r2" download="personal-ai.apk">Download Again</a>
+        <a id="modalDirectLink" class="btn btn-primary" href="./downloads/personal-ai.apk?v=1.4.1-r4" download="personal-ai.apk">Download Again</a>
         <a id="modalReleasesLink" class="btn btn-secondary" href="https://github.com/prashantgupta9258/Personal-AI/releases" target="_blank" rel="noopener noreferrer">Open Releases</a>
         <button id="modalCloseBtn" class="btn btn-secondary" type="button">Close</button>
       </div>
     </div>
   </div>
 
-  <script src="./config.js?v=1.4.1-r2"></script>
-  <script src="./app.js?v=1.4.1-r2"></script>
+  <script src="./config.js?v=1.4.1-r4"></script>
+  <script src="./app.js?v=1.4.1-r4"></script>
 </body>
 </html>
