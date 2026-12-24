@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.personalai.vktqzm"
     minSdk = 24
     targetSdk = 37
-    versionCode = 6
-    versionName = "1.4.1"
+    versionCode = 7
+    versionName = "1.4.2"
 
     if (providers.gradleProperty("mobileAbiOnly").orNull == "true") {
       ndk {
@@ -88,6 +88,8 @@ android {
         "META-INF/DEPENDENCIES",
         "META-INF/LICENSE*",
         "META-INF/NOTICE*",
+        "META-INF/*.version",
+        "META-INF/androidx/**/LICENSE.txt",
       )
     }
   }
