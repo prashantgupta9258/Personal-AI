@@ -1,5 +1,14 @@
 package com.example.data.chat
 
+import com.example.data.reasoning.AnswerFormat
+import com.example.data.reasoning.CommonSenseEngine
+import com.example.data.reasoning.CommonSenseKind
+import com.example.data.reasoning.ContextResolver
+import com.example.data.reasoning.QuestionAnalysis
+import com.example.data.reasoning.QuestionSubject
+import com.example.data.reasoning.QuestionUnderstandingEngine
+import com.example.data.reasoning.ScientificSolverEngine
+import com.example.data.reasoning.VerifiedSolution
 import com.example.data.tools.LocalMathEngine
 import com.example.domain.model.ChatMessage
 import com.example.domain.model.MessageRole
@@ -27,6 +36,9 @@ data class ChatExecutionPlan(
   val maxOutputTokens: Int,
   val suppressMemory: Boolean,
   val isolateTurn: Boolean,
+  val analysis: QuestionAnalysis? = null,
+  val verifiedSolution: VerifiedSolution? = null,
+  val activeTopicHint: String = "",
 )
 
 /**
@@ -171,7 +183,11 @@ object ChatPromptBuilder {
     RegexOption.IGNORE_CASE,
   )
   private val HOW_ARE_YOU_REGEX = Regex(
-    """^(how\s+are\s+you|how\s+r\s+u|how'?s\s+it\s+going|what'?s\s+up|wassup|wsup|kaise\s+ho|kaisi\s+ho|kaisa\s+hai|kya\s+haal(\s+hai|\s+chaal)?|sab\s+theek(\s+hai)?|aur\s+sunao|kya\s+kar\s+rah(e|i)\s+ho|what\s+are\s+you\s+doing)(?:\s+seetal)?[\s!.,?]*$""",
+    """^(?:toh?\s+)?(how\s+are\s+you|how\s+r\s+u|how'?s\s+it\s+going|what'?s\s+up|wassup|wsup|kaise\s+ho|kaisi\s+ho|kaisa\s+hai|kya\s+haa?l(\s+hai|\s+chaa?l)?|haa?l\s+chaa?l|sab\s+(theek|thik|badiya|badhiya)(\s+hai)?|aur\s+sunao|aur\s+batao|or\s+batao|sunao|kya\s+chal\s+raha(\s+hai)?|kya\s+kar\s+rah(e|i)\s+ho|what\s+are\s+you\s+doing)(?:\s+(seetal|bhai|yaar|dost))?[\s!.,?]*$""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val DEMAND_ANSWER_REGEX = Regex(
+    """^(?:please\s+|plz\s+|pls\s+)?(mere\s*ko|mujhe|mujhko|humko)?\s*(sahi\s+)?(answer|jawab|reply)\s*(do|de|de\s+do|batao|bata)?[\s!.,?]*$|^batao\s+na[\s!.,?]*$""",
     RegexOption.IGNORE_CASE,
   )
   private val THANKS_REGEX = Regex(
@@ -368,6 +384,112 @@ object ChatPromptBuilder {
   }
 
   /**
+   * Unified offline question-understanding & deterministic verification entry point.
+   * Handles identity/human talk, exact math, Physics, Electronics, Chemistry, multi-part
+   * numericals, and ambiguity clarification (never guessing missing values).
+   */
+  fun buildVerifiedInstantReply(
+    prompt: String,
+    history: List<ChatMessage> = emptyList(),
+    hasImages: Boolean = false,
+    hasAttachedDocs: Boolean = false,
+    nowMillis: Long = System.currentTimeMillis(),
+  ): String? {
+    val trimmed = prompt.trim()
+    if (trimmed.isEmpty()) return null
+
+    // Fast path for identity, self-info, greetings, date/time, common logic, bare arithmetic
+    if (!hasImages && !hasAttachedDocs) {
+      tryInstantReply(trimmed, hasAttachments = false, nowMillis = nowMillis)?.let { return it }
+    }
+
+    // Handle natural pushbacks ("mere ko answer do", "answer do", or bare "why" after an "I don't know." reply)
+    if (!hasImages && !hasAttachedDocs) {
+      val lowerTrim = trimmed.lowercase(Locale.ROOT)
+      val lastAssistant = history.lastOrNull { it.role == MessageRole.ASSISTANT }?.content?.trim()?.lowercase(Locale.ROOT).orEmpty()
+      val prevWasWeakOrRefusal = lastAssistant.startsWith("i don't know") ||
+        lastAssistant == "why?" ||
+        lastAssistant.contains("don't know what you were asked") ||
+        lastAssistant.contains("please provide more details")
+      val isDemandAnswer = DEMAND_ANSWER_REGEX.matches(lowerTrim)
+      val isBareWhyAfterRefusal = Regex("""^why[\s?.!]*$""").matches(lowerTrim) && prevWasWeakOrRefusal
+      if (isDemandAnswer || isBareWhyAfterRefusal) {
+        val isHi = prefersHinglish(trimmed) || prefersDevanagariHindi(trimmed) ||
+          history.any { it.role == MessageRole.USER && prefersHinglish(it.content) }
+        return if (isHi) {
+          "Sorry! Pichhle message me mujhe koi clear sawal nahi mila tha isliye main seedha jawab nahi de paayi. Aap apna sawal (math, coding, science, letter, ya normal baat) poora likh do — main turant sahi aur complete jawab dungi!"
+        } else {
+          "Sorry about that! I didn't see a clear question in the previous message. Please write your full question (math, coding, science, writing, or everyday help) and I'll give you a clear, complete answer."
+        }
+      }
+    }
+
+    val analysis = QuestionUnderstandingEngine.analyze(
+      rawQuestion = trimmed,
+      history = history,
+      hasImages = hasImages,
+      hasAttachedDocs = hasAttachedDocs,
+    )
+
+    // Ask for clarification on genuinely ambiguous / underspecified requests instead of guessing
+    if (analysis.needsClarification && !analysis.clarificationMessage.isNullOrBlank()) {
+      return analysis.clarificationMessage
+    }
+
+    // Common-sense reasoning, logical deduction, impossible-premise & live/private offline gate
+    val csResult = CommonSenseEngine.evaluate(
+      analysis = analysis,
+      hasAttachedDocs = hasAttachedDocs,
+      hasOnlineContext = false,
+    )
+    if (csResult.kind != CommonSenseKind.NONE && csResult.response.isNotBlank()) {
+      return csResult.response
+    }
+
+    // Never intercept coding/writing/letter prompts as pure math
+    if (classifyTask(analysis.normalizedQuestion) != ChatTaskKind.GENERAL) {
+      return null
+    }
+
+    // Multi-part numerical questions: solve all parts ONLY if every part is deterministically verified
+    if (analysis.subQuestions.size >= 2) {
+      val solvedParts = analysis.subQuestions.map { part ->
+        val subAnalysis = QuestionUnderstandingEngine.analyze(
+          rawQuestion = part.text,
+          history = history,
+          hasImages = hasImages,
+          hasAttachedDocs = hasAttachedDocs,
+        )
+        val sol = ScientificSolverEngine.trySolve(subAnalysis)
+        Triple(part, subAnalysis, sol)
+      }
+      if (solvedParts.all { it.third != null && it.third!!.isIndependentlyVerified }) {
+        return buildString {
+          solvedParts.forEachIndexed { idx, (part, subAnalysis, sol) ->
+            if (idx > 0) append("\n\n---\n\n")
+            append("### ${part.label}\n")
+            append(ScientificSolverEngine.formatSolution(sol!!, subAnalysis.answerFormat, analysis.language))
+          }
+        }
+      }
+      return null
+    }
+
+    // Single numerical / scientific question solved & back-checked locally
+    val solution = ScientificSolverEngine.trySolve(analysis)
+    if (solution != null && solution.isIndependentlyVerified) {
+      return buildString {
+        if (analysis.detectedCorrections.isNotEmpty()) {
+          append("_Interpreted: ${analysis.normalizedQuestion}_\n\n")
+        }
+        append(ScientificSolverEngine.formatSolution(solution, analysis.answerFormat, analysis.language))
+      }
+    }
+
+    return null
+  }
+
+  /**
    * Deterministic instant replies for Seetal identity, complete self-knowledge, natural human
    * conversation (greetings/small talk/thanks/bye), exact date/time, and common-sense logic/math.
    */
@@ -446,6 +568,9 @@ object ChatPromptBuilder {
         lower.contains("kya kar rah") || lower.contains("what are you doing") ->
           if (isHinglish) "Bas aapka hi intezaar kar rahi thi! Batao kya kaam hai ya kis topic par baat karni hai?"
           else "Just here and ready to help you! What are you working on today?"
+        lower.contains("hal") || lower.contains("haal") || lower.contains("chal raha") ||
+          lower.contains("sunao") || lower.contains("aur batao") || lower.contains("or batao") ->
+          "Sab badhiya hai! Aap batao, aapke kya haal chaal hain? Aaj kis cheez me help chahiye?"
         isHinglish ->
           "Main bilkul theek hoon, shukriya poochne ke liye! Aap kaise ho? Aaj kis cheez me help chahiye?"
         else ->
@@ -648,57 +773,115 @@ object ChatPromptBuilder {
     nowMillis: Long = System.currentTimeMillis(),
     onlineContext: String = "",
   ): ChatExecutionPlan {
-    val taskKind = if (hasImages && prompt.isBlank()) ChatTaskKind.GENERAL else classifyTask(prompt)
+    val analysis = QuestionUnderstandingEngine.analyze(
+      rawQuestion = prompt,
+      history = history,
+      hasImages = hasImages,
+      hasAttachedDocs = hasAttachedDocs,
+    )
+    val followUp = ContextResolver.resolve(analysis.normalizedQuestion, history)
+    val baseTaskKind = if (hasImages && prompt.isBlank()) ChatTaskKind.GENERAL else classifyTask(analysis.normalizedQuestion)
     val isHinglish = prefersHinglish(prompt)
     val isDevanagari = prefersDevanagariHindi(prompt)
     val hasPriorAssistantTurn = history.any { it.role == MessageRole.ASSISTANT }
-    val isFollowUp = hasPriorAssistantTurn && isFollowUpReference(prompt)
-    val rawModelPrompt = normalizePromptForModel(prompt, taskKind)
+    val isFollowUp = hasPriorAssistantTurn && (followUp.isFollowUp || analysis.isFollowUp || isFollowUpReference(prompt))
+    val taskKind = if (
+      baseTaskKind == ChatTaskKind.GENERAL &&
+      isFollowUp &&
+      followUp.inheritedSubject == QuestionSubject.PROGRAMMING &&
+      Regex("""\b(example|code|sample|snippet|program|syntax|show|write|run|fix|debug|convert)\b""", RegexOption.IGNORE_CASE)
+        .containsMatchIn(analysis.normalizedQuestion)
+    ) {
+      ChatTaskKind.CODING
+    } else {
+      baseTaskKind
+    }
+    val rawModelPrompt = normalizePromptForModel(analysis.normalizedQuestion, taskKind)
     val todayText = SimpleDateFormat("EEEE, d MMMM yyyy", Locale.ENGLISH).format(Date(nowMillis))
 
+    val verifiedSolution = if (taskKind != ChatTaskKind.CODING && !analysis.needsClarification) {
+      ScientificSolverEngine.trySolve(analysis)
+    } else {
+      null
+    }
+
     val mathGroundTruth = if (taskKind != ChatTaskKind.CODING) {
-      LocalMathEngine.solve(prompt)?.takeIf { it.isSolvedLocally }
-        ?: EMBEDDED_MATH_REGEX.matchEntire(prompt.trim())?.groupValues?.getOrNull(1)
+      LocalMathEngine.solve(analysis.normalizedQuestion)?.takeIf { it.isSolvedLocally }
+        ?: EMBEDDED_MATH_REGEX.matchEntire(analysis.normalizedQuestion.trim())?.groupValues?.getOrNull(1)
           ?.let { LocalMathEngine.solve(it) }?.takeIf { it.isSolvedLocally }
     } else {
       null
     }
 
-    // Recency placement: put verified reference facts BEFORE the user's question so tiny models read the question last.
+    // Recency placement: put context cue, verified reference facts & structured cues BEFORE the user's question.
     val modelPrompt = buildString {
+      if (isFollowUp && followUp.contextCue.isNotBlank()) {
+        append(followUp.contextCue)
+        append("\n\n")
+      }
       if (taskKind == ChatTaskKind.GENERAL && onlineContext.isNotBlank()) {
         append("Reference fact: ")
         append(onlineContext.trim().take(700))
         append("\nUse it only if it directly answers the question.\n\n")
       }
-      if (taskKind == ChatTaskKind.GENERAL && mathGroundTruth != null) {
+      if (taskKind == ChatTaskKind.GENERAL && verifiedSolution != null && verifiedSolution.isIndependentlyVerified) {
+        append("Verified calculation (${verifiedSolution.formulaUsed}): ${verifiedSolution.headlineAnswer}\n\n")
+      } else if (taskKind == ChatTaskKind.GENERAL && mathGroundTruth != null) {
         append("Verified calculation: ${mathGroundTruth.headlineResult}\n\n")
       }
-      if (taskKind == ChatTaskKind.GENERAL && (onlineContext.isNotBlank() || mathGroundTruth != null)) {
+      if (taskKind == ChatTaskKind.GENERAL && analysis.conditions.isNotEmpty()) {
+        append("Conditions: ${analysis.conditions.joinToString(", ") { it.replace('_', ' ') }}\n\n")
+      }
+      if (taskKind == ChatTaskKind.GENERAL && analysis.subQuestions.size > 1) {
+        append("Answer each labeled part clearly:\n\n")
+      }
+      val hasPrefix = (isFollowUp && followUp.contextCue.isNotBlank()) ||
+        (taskKind == ChatTaskKind.GENERAL &&
+          (onlineContext.isNotBlank() || mathGroundTruth != null || verifiedSolution != null || analysis.conditions.isNotEmpty() || analysis.subQuestions.size > 1))
+      if (hasPrefix) {
         append("Question: ")
       }
       append(rawModelPrompt)
     }
 
-    val safeMaxCap = if (modelContextWindow <= 1536) 512 else 768
+    val safeMaxCap = if (modelContextWindow <= 1536) 960 else 1536
     val desiredOutputTokens = when (taskKind) {
       ChatTaskKind.CODING ->
-        userMaxOutputTokens.coerceAtLeast(if (modelContextWindow <= 1536) 480 else 560).coerceAtMost(safeMaxCap)
+        userMaxOutputTokens.coerceAtLeast(if (modelContextWindow <= 1536) 900 else 1280).coerceAtMost(safeMaxCap)
       ChatTaskKind.LETTER_OR_EMAIL, ChatTaskKind.WRITING ->
-        userMaxOutputTokens.coerceAtLeast(if (modelContextWindow <= 1536) 480 else 640).coerceAtMost(safeMaxCap)
-      ChatTaskKind.GENERAL ->
-        userMaxOutputTokens.coerceIn(320, safeMaxCap)
+        userMaxOutputTokens.coerceAtLeast(if (modelContextWindow <= 1536) 560 else 800).coerceAtMost(safeMaxCap)
+      ChatTaskKind.GENERAL -> when (analysis.answerFormat) {
+        AnswerFormat.SHORT_ANSWER -> userMaxOutputTokens.coerceIn(160, 260)
+        AnswerFormat.STEP_BY_STEP, AnswerFormat.QA_SEPARATED -> userMaxOutputTokens.coerceIn(480, safeMaxCap)
+        else -> userMaxOutputTokens.coerceIn(420, safeMaxCap)
+      }
     }
 
     // Keep systemInstruction short (~35–60 tokens) so Qwen3 0.6B stays sharply focused on the user's question.
+    val formatCue = when (analysis.answerFormat) {
+      AnswerFormat.SHORT_ANSWER -> " Give a concise 1–2 line answer."
+      AnswerFormat.STEP_BY_STEP -> " Show clear numbered steps and units."
+      AnswerFormat.THEORY_DEFINITION -> " Give a clear definition and key points."
+      AnswerFormat.QA_SEPARATED -> " Separate each Question and Answer clearly."
+      AnswerFormat.COMPARISON -> " Compare clearly point by point."
+      else -> ""
+    }
+
+    val subjectCue = when (analysis.subject) {
+      QuestionSubject.MATHEMATICS, QuestionSubject.PHYSICS, QuestionSubject.ELECTRONICS, QuestionSubject.CHEMISTRY, QuestionSubject.ENGINEERING ->
+        " Use accurate formulas and SI units."
+      else -> ""
+    }
+
     val systemInstruction = when (taskKind) {
       ChatTaskKind.CODING -> {
-        val detectedLang = detectProgrammingLanguage(prompt)
+        val detectedLang = detectProgrammingLanguage(analysis.normalizedQuestion)
+          ?: if (isFollowUp) detectProgrammingLanguage(followUp.previousUserQuestion) else null
         buildString {
-          append("You are $ASSISTANT_NAME, a coding assistant.")
+          append("You are $ASSISTANT_NAME, an expert coding assistant.")
           append(if (detectedLang != null) " Write in $detectedLang." else " Use C or Python.")
           append(" \"WAP\" means \"Write a Program\".")
-          append(" Give ONLY ONE complete solution in one fenced code block, a 2-line explanation, then stop.")
+          append(" Output ONLY ONE COMPLETE, runnable program inside one ``` fenced code block from start to final closing brace/fence. Never use placeholders like '// ...' or leave code unfinished. Put a brief 2-line explanation after closing ```.")
           if (isHinglish) append(" Explain in simple Hinglish.")
         }
       }
@@ -720,15 +903,17 @@ object ChatPromptBuilder {
       }
       ChatTaskKind.GENERAL -> {
         buildString {
-          append("You are $ASSISTANT_NAME, a friendly, smart assistant. Date: $todayText.")
-          append(" Read the user's question carefully and answer ONLY what they asked in 2–4 clear, logical sentences.")
+          append("You are $ASSISTANT_NAME, a smart, helpful assistant. Date: $todayText.")
+          append(" Give a clear, logical, practical answer.")
+          append(subjectCue)
+          append(formatCue)
           if (onlineContext.isNotBlank()) {
-            append(" Cite the source briefly.")
+            append(" Cite source briefly.")
           } else {
-            append(" If unsure or it needs live data (weather, news, score, price), say so honestly.")
+            append(" Never echo the question.")
           }
-          if (isDevanagari) append(" Reply in Hindi (Devanagari).")
-          else if (isHinglish) append(" Reply in friendly Hinglish.")
+          if (isDevanagari) append(" Reply in Hindi.")
+          else if (isHinglish) append(" Reply in Hinglish.")
         }
       }
     }
@@ -737,13 +922,17 @@ object ChatPromptBuilder {
       ChatTaskKind.CODING -> userTemperature.coerceIn(0.30f, 0.40f)
       ChatTaskKind.LETTER_OR_EMAIL -> userTemperature.coerceAtMost(0.40f)
       ChatTaskKind.WRITING -> userTemperature.coerceAtMost(0.55f)
-      ChatTaskKind.GENERAL -> userTemperature.coerceIn(0.35f, 0.50f)
+      ChatTaskKind.GENERAL -> when (analysis.subject) {
+        QuestionSubject.MATHEMATICS, QuestionSubject.PHYSICS, QuestionSubject.ELECTRONICS, QuestionSubject.CHEMISTRY, QuestionSubject.ENGINEERING ->
+          userTemperature.coerceIn(0.15f, 0.30f)
+        else -> userTemperature.coerceIn(0.35f, 0.50f)
+      }
     }
 
     val topK = when (taskKind) {
-      ChatTaskKind.CODING -> 24
-      ChatTaskKind.LETTER_OR_EMAIL -> 24
-      ChatTaskKind.WRITING, ChatTaskKind.GENERAL -> 28
+      ChatTaskKind.CODING, ChatTaskKind.LETTER_OR_EMAIL -> 24
+      ChatTaskKind.WRITING, ChatTaskKind.GENERAL ->
+        if (analysis.subject in setOf(QuestionSubject.MATHEMATICS, QuestionSubject.PHYSICS, QuestionSubject.ELECTRONICS, QuestionSubject.CHEMISTRY)) 16 else 28
     }
 
     val topP = when (taskKind) {
@@ -769,6 +958,9 @@ object ChatPromptBuilder {
       // Only suppress user Memory on standalone coding so user-taught rules apply in normal chat!
       suppressMemory = isStandaloneTask && taskKind == ChatTaskKind.CODING,
       isolateTurn = isStandaloneTask,
+      analysis = analysis,
+      verifiedSolution = verifiedSolution,
+      activeTopicHint = followUp.activeTopic,
     )
   }
 }

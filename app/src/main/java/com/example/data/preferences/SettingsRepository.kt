@@ -46,7 +46,7 @@ class SettingsRepository(private val context: Context) {
     AppSettings(
       themeMode = runCatching { ThemeMode.valueOf(themeName) }.getOrDefault(ThemeMode.LIGHT),
       language = prefs[Keys.LANGUAGE] ?: "English",
-      defaultModelId = prefs[Keys.DEFAULT_MODEL_ID] ?: "qwen3-0.6b-nothink-int4",
+      defaultModelId = prefs[Keys.DEFAULT_MODEL_ID] ?: com.example.data.ai.LocalEngineRegistry.DEFAULT_MODEL_ID,
       preferOfflineMode = prefs[Keys.PREFER_OFFLINE] ?: true,
       autoCacheAssets = prefs[Keys.AUTO_CACHE_ASSETS] ?: true,
       saveChatHistory = prefs[Keys.SAVE_CHAT_HISTORY] ?: true,
@@ -54,7 +54,7 @@ class SettingsRepository(private val context: Context) {
       sendWithEnter = prefs[Keys.SEND_WITH_ENTER] ?: true,
       showTimestamps = prefs[Keys.SHOW_TIMESTAMPS] ?: true,
       temperature = (prefs[Keys.TEMPERATURE] ?: 0.5f).coerceIn(0.0f, 1.5f),
-      maxOutputTokens = (prefs[Keys.MAX_OUTPUT_TOKENS] ?: 384).coerceIn(128, 2048),
+      maxOutputTokens = (prefs[Keys.MAX_OUTPUT_TOKENS] ?: 768).coerceIn(128, 2048),
       contextLength = (prefs[Keys.CONTEXT_LENGTH] ?: 2048).coerceIn(1024, 4096),
       preferGpuBackend = prefs[Keys.PREFER_GPU] ?: true,
       longTermMemoryEnabled = prefs[Keys.LONG_TERM_MEMORY] ?: true,

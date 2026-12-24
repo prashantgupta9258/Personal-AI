@@ -1,0 +1,406 @@
+package com.example.data.reasoning
+
+import kotlin.math.abs
+
+enum class AnswerConfidence {
+  HIGH_CONFIDENCE,
+  PARTIAL_CONFIDENCE,
+  LOW_CONFIDENCE,
+  INSUFFICIENT_QUESTION,
+}
+
+data class VerificationReport(
+  val refinedAnswer: String,
+  val isVerified: Boolean,
+  val checksPassed: List<String>,
+  val issuesDetected: List<String>,
+  val confidence: AnswerConfidence = AnswerConfidence.PARTIAL_CONFIDENCE,
+  val confidenceReason: String = "",
+)
+
+/**
+ * Independent post-generation Answer Verification, Hallucination-Reduction,
+ * and 4-Tier Answer Quality Decision System.
+ *
+ * Strict rules:
+ * - Never labels an answer verified or HIGH_CONFIDENCE unless an actual deterministic check
+ *   (local math/science solver, verified document citation, verified online source, or clean
+ *   static code check + relevance) supports it.
+ * - Downgrades or replaces unreliable/hallucinated/degenerate outputs with [HONEST_UNKNOWN_RESPONSE]
+ *   instead of letting small offline models invent fake facts.
+ */
+object AnswerVerificationEngine {
+
+  const val HONEST_UNKNOWN_RESPONSE =
+    "I don't know the correct answer to this question. I don't want to provide misleading information."
+
+  fun honestUnknownFor(language: ResponseLanguage, offlineLimitationNote: String = ""): String {
+    val base = when (language) {
+      ResponseLanguage.HINDI_DEVANAGARI ->
+        "मुझे इस सवाल का सही उत्तर नहीं पता। मैं गलत या भ्रामक जानकारी नहीं देना चाहती।"
+      ResponseLanguage.HINGLISH ->
+        "Mujhe is sawal ka sahi jawab nahi pata. Main galat ya misleading information nahi dena chahti."
+      ResponseLanguage.ENGLISH -> HONEST_UNKNOWN_RESPONSE
+    }
+    return if (offlineLimitationNote.isBlank()) base else "$base\n\n*$offlineLimitationNote*"
+  }
+
+  private val FENCE_REGEX = Regex("""```([a-zA-Z0-9_+#-]*)\s*\n([\s\S]*?)```""")
+  private val UNSUPPORTED_OFFLINE_CLAIMS = listOf(
+    Regex("""\bI\s+(?:just\s+)?(?:ran|executed|compiled|tested)\s+(?:this|the)\s+code\b""", RegexOption.IGNORE_CASE),
+    Regex("""\bverified\s+by\s+running\b""", RegexOption.IGNORE_CASE),
+    Regex("""\bI\s+(?:just\s+)?(?:searched|browsed|checked)\s+(?:the\s+internet|google|live\s+data)\b""", RegexOption.IGNORE_CASE),
+  )
+  private val SELF_UNCERTAINTY_REGEX = Regex(
+    """\b(i\s+(?:don't|do\s+not)\s+know|i'm\s+not\s+(?:sure|certain)|i\s+cannot\s+(?:verify|confirm|know)|not\s+enough\s+information|as\s+an\s+(?:offline|ai)\s+model.{0,40}(?:cannot|don't|no\s+access)|unclear\s+from|cannot\s+reliably)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val FABRICATED_URL_REGEX = Regex("""https?://[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?:/[^\s)]*)?""")
+  private val FABRICATED_PHONE_REGEX = Regex("""(?<!\d)\+?\d{1,3}[\s-]?\(?\d{3}\)?[\s-]?\d{3}[\s-]?\d{4}(?!\d)""")
+  private val OBSCURE_SPECIFIC_FACT_REGEX = Regex(
+    """\b(exact\s+(?:date|population|distance|number|price|salary|year|percentage)|when\s+(?:exactly|was)\s+.+\s+(?:born|founded|invented|died)|who\s+(?:invented|discovered|founded|wrote|directed|won)\b|isbn|doi|reference\s+number|citation|case\s+number|law\s+section)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val SPECIFIC_YEAR_REGEX = Regex("""\b(1\d{3}|20\d{2})\b""")
+  private val FINAL_X_REGEX = Regex("""\bx\s*=\s*(-?\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
+  private val NUMBER_REGEX = Regex("""-?\d+(?:\.\d+)?""")
+
+  fun verifyAndRefine(
+    analysis: QuestionAnalysis,
+    generatedText: String,
+    verifiedSolution: VerifiedSolution? = null,
+    usedOnlineContext: Boolean = false,
+    hasDocContext: Boolean = false,
+    activeTopicHint: String = "",
+  ): VerificationReport {
+    if (analysis.needsClarification) {
+      return VerificationReport(
+        refinedAnswer = analysis.clarificationMessage ?: honestUnknownFor(analysis.language),
+        isVerified = false,
+        checksPassed = emptyList(),
+        issuesDetected = listOf("Insufficient or ambiguous question."),
+        confidence = AnswerConfidence.INSUFFICIENT_QUESTION,
+        confidenceReason = "Question lacks required context or values.",
+      )
+    }
+
+    val raw = generatedText.trim()
+    if (raw.isEmpty()) {
+      return VerificationReport(
+        refinedAnswer = honestUnknownFor(analysis.language),
+        isVerified = false,
+        checksPassed = emptyList(),
+        issuesDetected = listOf("Empty model output."),
+        confidence = AnswerConfidence.LOW_CONFIDENCE,
+        confidenceReason = "Model returned no answer.",
+      )
+    }
+
+    val checksPassed = mutableListOf<String>()
+    val issues = mutableListOf<String>()
+    var output = raw
+    var severeFailure = false
+    var partialCaution = false
+
+    // 1. Degenerate repetition / looping check (common failure mode in 0.6B INT4 models)
+    if (isDegenerateLoop(output)) {
+      return VerificationReport(
+        refinedAnswer = honestUnknownFor(
+          analysis.language,
+          "My offline model got stuck repeating itself instead of forming a reliable answer.",
+        ),
+        isVerified = false,
+        checksPassed = emptyList(),
+        issuesDetected = listOf("Detected degenerate repetition loop in model output."),
+        confidence = AnswerConfidence.LOW_CONFIDENCE,
+        confidenceReason = "Model output degenerated into repeated text.",
+      )
+    }
+
+    // 2. Honesty guard: flag unsupported execution / live-search claims
+    for (pattern in UNSUPPORTED_OFFLINE_CLAIMS) {
+      if (usedOnlineContext && pattern.pattern.contains("searched")) continue
+      if (pattern.containsMatchIn(output)) {
+        issues.add("Removed/flagged unsupported offline execution or live-search claim.")
+        output = output.replace(pattern) {
+          "[Note: I cannot execute code or browse live websites directly; please test locally]"
+        }
+        partialCaution = true
+      }
+    }
+
+    // 3. Ground-truth mathematical/scientific cross-check
+    var mathVerified = false
+    if (verifiedSolution != null && verifiedSolution.isIndependentlyVerified) {
+      val expectedNum = verifiedSolution.numericValue
+      if (expectedNum != null) {
+        val mentionedNums = NUMBER_REGEX.findAll(output)
+          .mapNotNull { it.value.toDoubleOrNull() }
+          .toList()
+        val tol = maxOf(0.02, abs(expectedNum) * 0.01)
+        val hasExpected = mentionedNums.any { abs(it - expectedNum) <= tol }
+        if (hasExpected) {
+          checksPassed.add("Numeric result matches independent local calculation.")
+          mathVerified = true
+        } else {
+          issues.add("Generated text did not match the independently calculated result (${verifiedSolution.headlineAnswer}).")
+          output = buildString {
+            append(verifiedSolution.stepsMarkdown.trim())
+            append("\n\n**Answer:** ${verifiedSolution.headlineAnswer}")
+            if (verifiedSolution.unit.isNotBlank() && !verifiedSolution.headlineAnswer.contains(verifiedSolution.unit)) {
+              append(" ${verifiedSolution.unit}")
+            }
+            append("\n\n*Verification: ${verifiedSolution.verificationNote}*")
+          }
+          mathVerified = true
+        }
+      }
+    }
+
+    // 4. Static code verification (for programming answers or any fenced code block)
+    var codePassed = false
+    var codeFailed = false
+    if (analysis.subject == QuestionSubject.PROGRAMMING || FENCE_REGEX.containsMatchIn(output)) {
+      val codeCheck = verifyCodeBlocks(output)
+      checksPassed.addAll(codeCheck.first)
+      issues.addAll(codeCheck.second)
+      codePassed = codeCheck.first.isNotEmpty() && codeCheck.second.isEmpty()
+      codeFailed = codeCheck.second.isNotEmpty()
+      if (codeFailed) {
+        output += "\n\n*Static code check note:* " + codeCheck.second.joinToString(" ")
+        partialCaution = true
+      }
+    }
+
+    // 5. Internal numeric contradiction check (e.g., "x = 5 ... x = 9" for a linear equation)
+    if (analysis.subject == QuestionSubject.MATHEMATICS && !analysis.normalizedQuestion.contains("^2")) {
+      val xMatches = FINAL_X_REGEX.findAll(output)
+        .mapNotNull { it.groupValues[1].toDoubleOrNull() }
+        .distinct()
+        .toList()
+      if (xMatches.size >= 2 && (xMatches.max() - xMatches.min()) > 0.01) {
+        issues.add("Detected conflicting values for x (${xMatches.joinToString(", ")}). Double-check the algebra.")
+        partialCaution = true
+      }
+    }
+
+    // 6. Simple yes/no polarity contradiction check
+    if (hasPolarityContradiction(output)) {
+      issues.add("Detected possible internal contradiction (conflicting Yes/No statements).")
+      partialCaution = true
+    }
+
+    // 7. Hallucinated contact info / ungrounded URLs when offline with no doc/online grounding
+    if (!usedOnlineContext && !hasDocContext && analysis.subject != QuestionSubject.PROGRAMMING) {
+      if (FABRICATED_URL_REGEX.containsMatchIn(output)) {
+        issues.add("Removed/flagged unverified URL generated offline.")
+        output = output.replace(FABRICATED_URL_REGEX, "[unverified link removed]")
+        partialCaution = true
+      }
+      if (FABRICATED_PHONE_REGEX.containsMatchIn(output) &&
+        !Regex("""\d{3}[- ]?\d{3}[- ]?\d{4}""").containsMatchIn(analysis.rawQuestion)
+      ) {
+        issues.add("Flagged unverified phone number generated offline.")
+        output = output.replace(FABRICATED_PHONE_REGEX, "[unverified number removed]")
+        partialCaution = true
+      }
+    }
+
+    // 8. Question relevance sanity check on non-conversational theory/factual answers
+    val combinedTopicText = listOf(analysis.normalizedQuestion, activeTopicHint)
+      .filter { it.isNotBlank() }
+      .joinToString(" ")
+    if (
+      analysis.subject !in setOf(QuestionSubject.GENERAL_CHAT, QuestionSubject.ENGLISH) &&
+      verifiedSolution == null &&
+      !analysis.isFollowUp &&
+      analysis.intent !in setOf(QuestionIntent.CONVERSATION, QuestionIntent.WRITING_OR_LETTER)
+    ) {
+      val qTokens = Regex("""[a-zA-Z]{4,}""")
+        .findAll(combinedTopicText.lowercase())
+        .map { it.value }
+        .filterNot { it in STOP_WORDS }
+        .distinct()
+        .toList()
+      if (qTokens.size >= 2) {
+        val outLower = output.lowercase()
+        val overlap = qTokens.count { token ->
+          outLower.contains(token.take(minOf(token.length, 5)))
+        }
+        if (overlap == 0 && output.length > 40) {
+          issues.add("Warning: This answer may not directly address your question. Please verify or ask more specifically.")
+          output += "\n\n*Note: Please check whether this directly answers your question — small on-device models can sometimes drift on complex topics.*"
+          severeFailure = true
+        }
+      }
+    }
+
+    // 9. Self-acknowledged uncertainty from the model
+    val modelAdmitsUncertainty = SELF_UNCERTAINTY_REGEX.containsMatchIn(output)
+    if (modelAdmitsUncertainty && !mathVerified) {
+      partialCaution = true
+    }
+
+    // 10. Specific offline-fact hallucination guard:
+    // On an obscure/exact factual question with NO online/doc grounding, specific dates/years from
+    // a tiny 0.6B model should be marked PARTIAL_CONFIDENCE with an honest uncertainty caveat.
+    val ungroundedSpecificFact = !usedOnlineContext && !hasDocContext && !mathVerified &&
+      OBSCURE_SPECIFIC_FACT_REGEX.containsMatchIn(analysis.normalizedQuestion) &&
+      (SPECIFIC_YEAR_REGEX.containsMatchIn(output) || Regex("""\b\d{4,}\b""").containsMatchIn(output))
+    if (ungroundedSpecificFact) {
+      issues.add("Specific offline factual details could not be independently verified.")
+      if (!output.contains("verify", ignoreCase = true) && !output.contains("not sure", ignoreCase = true)) {
+        output += "\n\n*Uncertainty note: I generated this offline without external verification — please double-check exact dates, names, or figures before relying on them.*"
+      }
+      partialCaution = true
+    }
+
+    // 11. Never leave a misleading trailing "100% verified" claim if nothing was actually verified
+    if (!mathVerified && checksPassed.isEmpty() && Regex("""\b100%\s+verified\b""", RegexOption.IGNORE_CASE).containsMatchIn(output)) {
+      output = output.replace(Regex("""\b100%\s+verified\b""", RegexOption.IGNORE_CASE), "draft answer")
+      issues.add("Removed unverified certainty claim.")
+    }
+
+    // 12. Classify final AnswerConfidence honestly
+    val (confidence, reason) = when {
+      severeFailure ->
+        AnswerConfidence.LOW_CONFIDENCE to "Response showed zero topic overlap with the question."
+      mathVerified ->
+        AnswerConfidence.HIGH_CONFIDENCE to "Independently verified by local deterministic solver."
+      (usedOnlineContext || hasDocContext) && !codeFailed && !modelAdmitsUncertainty && !partialCaution ->
+        AnswerConfidence.HIGH_CONFIDENCE to "Grounded in retrieved local document or online reference."
+      codePassed && !partialCaution && !modelAdmitsUncertainty ->
+        AnswerConfidence.HIGH_CONFIDENCE to "Code block passed static fence and delimiter balance checks."
+      partialCaution || codeFailed || modelAdmitsUncertainty || ungroundedSpecificFact ->
+        AnswerConfidence.PARTIAL_CONFIDENCE to "Response contains unverified offline details or minor caution flags."
+      analysis.subject in setOf(QuestionSubject.GENERAL_CHAT, QuestionSubject.ENGLISH) ->
+        AnswerConfidence.PARTIAL_CONFIDENCE to "Generated locally by the on-device language model."
+      else ->
+        AnswerConfidence.PARTIAL_CONFIDENCE to "Generated offline without independent deterministic verification."
+    }
+
+    return VerificationReport(
+      refinedAnswer = output,
+      isVerified = mathVerified,
+      checksPassed = checksPassed,
+      issuesDetected = issues,
+      confidence = confidence,
+      confidenceReason = reason,
+    )
+  }
+
+  private fun isDegenerateLoop(text: String): Boolean {
+    if (text.length < 60) return false
+    // Same short sentence repeated >= 3 times
+    val sentences = text.split(Regex("""[.!?\n]+"""))
+      .map { it.trim().lowercase() }
+      .filter { it.length >= 12 }
+    if (sentences.size >= 4) {
+      val counts = sentences.groupingBy { it }.eachCount()
+      if (counts.values.any { it >= 3 }) return true
+    }
+    // Single word repeated >= 6 times consecutively
+    if (Regex("""\b([a-zA-Z]{2,})\b(?:\s+\1){5,}""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+      return true
+    }
+    return false
+  }
+
+  private fun hasPolarityContradiction(text: String): Boolean {
+    val firstParagraph = text.take(280).lowercase()
+    val saysYes = Regex("""^\s*yes[,.!\s]|\bit is true\b""").containsMatchIn(firstParagraph)
+    val saysNo = Regex("""\bno,\s+it\s+is\s+not\b|\bit is false\b|\bit is actually not\b""").containsMatchIn(firstParagraph)
+    return saysYes && saysNo
+  }
+
+  /**
+   * Returns true if a generated response appears cut off mid-code-block
+   * (odd number of triple-backtick fences or unclosed `{` / `(` / `[` inside the last block).
+   */
+  fun needsCodeContinuation(text: String): Boolean {
+    val clean = text.trim()
+    if (clean.length < 20) return false
+    val fenceCount = Regex("```").findAll(clean).count()
+    if (fenceCount % 2 != 0) return true
+    val lastBlock = FENCE_REGEX.findAll(clean).lastOrNull() ?: return false
+    val (_, issues) = verifyCodeBlocks(lastBlock.value)
+    return issues.any { it.contains("mismatched") || it.contains("unclosed") }
+  }
+
+  /**
+   * Stitches a continuation chunk onto a truncated code response, stripping duplicated
+   * leading lines or redundant opening fences if the small model repeated them.
+   */
+  fun mergeCodeContinuation(original: String, continuation: String): String {
+    val orig = original.trimEnd()
+    var cont = continuation.trim()
+    if (cont.isEmpty()) return orig
+    // Drop repeated opening fence if continuation echoed ```lang
+    if (Regex("```").findAll(orig).count() % 2 != 0) {
+      cont = cont.replaceFirst(Regex("""^```[a-zA-Z0-9_+#-]*\s*\n"""), "")
+    }
+    // Deduplicate overlap against the last non-empty line of original
+    val lastLine = orig.lines().lastOrNull { it.isNotBlank() }?.trim().orEmpty()
+    val contLines = cont.lines()
+    val deduped = if (lastLine.length >= 4 && contLines.firstOrNull()?.trim() == lastLine) {
+      contLines.drop(1).joinToString("\n")
+    } else {
+      cont
+    }
+    val merged = if (orig.endsWith("\n") || deduped.startsWith("\n")) {
+      orig + deduped
+    } else {
+      "$orig\n$deduped"
+    }
+    // Ensure fence is balanced cleanly at the end if still odd after continuation
+    return if (Regex("```").findAll(merged).count() % 2 != 0) {
+      "$merged\n```"
+    } else {
+      merged
+    }
+  }
+
+  /**
+   * Statically checks Markdown fenced code blocks for unbalanced fences, braces,
+   * parentheses, and brackets (skipping string literals and basic comments).
+   */
+  internal fun verifyCodeBlocks(text: String): Pair<List<String>, List<String>> {
+    val passed = mutableListOf<String>()
+    val issues = mutableListOf<String>()
+
+    val fenceCount = Regex("```").findAll(text).count()
+    if (fenceCount % 2 != 0) {
+      issues.add("Code block fence (```) appears unclosed or truncated.")
+      return passed to issues
+    }
+
+    val blocks = FENCE_REGEX.findAll(text).toList()
+    if (blocks.isEmpty()) return passed to issues
+
+    for ((idx, block) in blocks.withIndex()) {
+      val lang = block.groupValues[1].lowercase().trim()
+      val code = block.groupValues[2].trim()
+      if (code.length < 8) {
+        issues.add("Code block ${idx + 1} looks incomplete or empty.")
+        continue
+      }
+      val result = CodeSyntaxValidator.validate(code, lang)
+      if (result.isClean) {
+        passed.add("Code block ${idx + 1} (${result.language}) passed static syntax & balance checks.")
+      } else {
+        result.issues.forEach { issue ->
+          issues.add("Code block ${idx + 1} (${result.language}): $issue")
+        }
+      }
+    }
+
+    return passed to issues
+  }
+
+  private val STOP_WORDS = setOf(
+    "what", "when", "where", "which", "that", "this", "with", "from", "about",
+    "explain", "define", "write", "give", "tell", "find", "calculate", "solve",
+    "please", "short", "step", "answer", "question", "hindi", "english", "hinglish",
+    "difference", "between", "does", "have", "your", "into", "more", "some",
+  )
+}

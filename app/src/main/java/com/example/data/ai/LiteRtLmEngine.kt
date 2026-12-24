@@ -73,11 +73,14 @@ class LiteRtLmEngine(
   private val isStreaming = AtomicBoolean(false)
   private val stopRequested = AtomicBoolean(false)
 
+  private val initialModel = modelsCatalog.firstOrNull { it.id == LocalEngineRegistry.DEFAULT_MODEL_ID }
+    ?: modelsCatalog.first()
+
   private val _status = MutableStateFlow(
     EngineStatus(
       state = EngineConnectionState.UNLOADED,
-      activeModelId = modelsCatalog.first().id,
-      activeModelName = modelsCatalog.first().name,
+      activeModelId = initialModel.id,
+      activeModelName = initialModel.name,
       loadedModelId = null,
       activeBackend = "CPU",
       isDownloaded = false,
@@ -336,9 +339,9 @@ class LiteRtLmEngine(
         LocalInferenceEvent.ModelNotReady(
           title = if (needsVision) "No vision model loaded" else "No local model loaded",
           detail = if (needsVision) {
-            "Image understanding requires a multimodal model (Gemma 4 E2B or E4B Instruct). Open AI Models to download and load one, or extract readable text offline with OCR from the image."
+            "Qwen2.5 1.5B Instruct is text-only and uses offline OCR to read text from images instead of inspecting image pixels directly."
           } else {
-            "Open AI Models to download and load a local model before generating offline responses."
+            "Open AI Models to download and load Qwen2.5 1.5B Instruct before generating offline responses."
           },
         )
       )
@@ -350,7 +353,7 @@ class LiteRtLmEngine(
       emit(
         LocalInferenceEvent.ModelNotReady(
           title = "${currentModel.name} is text-only",
-          detail = "Text-only models cannot inspect images directly. Download and load Gemma 4 E2B Instruct (Vision + Text) or Gemma 4 E4B Instruct in AI Models, or run Offline OCR on the image in the Image Library.",
+          detail = "Text-only models cannot inspect image pixels directly. Use Offline OCR in the Image Library to extract printed text for Qwen2.5 1.5B Instruct.",
         )
       )
       return@flow
@@ -629,7 +632,7 @@ class LiteRtLmEngine(
     val raw = error.message.orEmpty()
     return when {
       error is OutOfMemoryError || raw.contains("out of memory", ignoreCase = true) || raw.contains("alloc", ignoreCase = true) ->
-        "Not enough RAM available to run $modelName. Try unloading other apps or switching to a smaller model (SmolLM2 360M)."
+        "Not enough RAM available to run $modelName. Close other background apps and try reloading."
       raw.contains("OpenCL", ignoreCase = true) ->
         "GPU OpenCL acceleration isn't available on this device. Falling back to CPU mode."
       raw.contains("corrupt", ignoreCase = true) || raw.contains("magic", ignoreCase = true) || raw.contains("invalid", ignoreCase = true) ->
@@ -861,14 +864,15 @@ internal class RepetitionLoopGuard {
 
     val latest = blocks.last()
     val latestNorm = normalizeCode(text.substring(latest.contentStart.coerceAtMost(text.length), latest.contentEnd.coerceAtMost(text.length)))
-    if (latestNorm.length < 48) return null
+    if (latestNorm.length < 120) return null
 
-    val latestPrefix = latestNorm.take(64)
     for (i in 0 until blocks.size - 1) {
       val prev = blocks[i]
       val prevNorm = normalizeCode(text.substring(prev.contentStart.coerceAtMost(text.length), prev.contentEnd.coerceAtMost(text.length)))
-      if (prevNorm.length < 48) continue
-      if (latestNorm == prevNorm || prevNorm.startsWith(latestPrefix) || latestNorm.startsWith(prevNorm.take(64))) {
+      if (prevNorm.length < 120) continue
+      val minLen = minOf(prevNorm.length, latestNorm.length)
+      val requiredPrefix = maxOf(140, (minLen * 0.85).toInt()).coerceAtMost(minLen)
+      if (latestNorm == prevNorm || prevNorm.take(requiredPrefix) == latestNorm.take(requiredPrefix)) {
         return LoopCheckResult.StopAndTruncate(latest.startOffset)
       }
     }
@@ -898,7 +902,7 @@ internal class RepetitionLoopGuard {
       }
     }
 
-    // 2b. Multi-line consecutive block loop (2..25 lines repeated verbatim)
+    // 2b. Multi-line consecutive block loop (2..25 lines repeated verbatim, requiring substantial length to spare valid switch/if-else code)
     val maxBlock = minOf(25, nonEmpty.size / 2)
     for (blockSize in maxBlock downTo 2) {
       val secondStart = nonEmpty.size - blockSize
@@ -914,11 +918,11 @@ internal class RepetitionLoopGuard {
           break
         }
         totalChars += a.length
-        if (a.length >= 10 && !punctuationOnlyLine.matches(a)) {
+        if (a.length >= 16 && !punctuationOnlyLine.matches(a)) {
           hasSubstantialLine = true
         }
       }
-      if (allMatch && hasSubstantialLine && totalChars >= 40) {
+      if (allMatch && hasSubstantialLine && totalChars >= 80) {
         return LoopCheckResult.StopAndTruncate(nonEmpty[secondStart].startOffset)
       }
     }
@@ -943,8 +947,8 @@ internal class RepetitionLoopGuard {
 
   private fun checkTrailingSubstringLoop(text: String): LoopCheckResult.StopAndTruncate? {
     val len = text.length
-    val maxPeriod = minOf(180, len / 2)
-    for (p in 36..maxPeriod) {
+    val maxPeriod = minOf(220, len / 2)
+    for (p in 48..maxPeriod) {
       val secondStart = len - p
       val firstStart = secondStart - p
       var match = true

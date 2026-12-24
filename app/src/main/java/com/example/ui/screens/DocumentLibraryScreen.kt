@@ -370,7 +370,8 @@ private fun DocumentLibraryCard(
   val doc = item.document
   val icon = when (doc.format) {
     DocumentFormat.PDF -> Icons.Outlined.PictureAsPdf
-    DocumentFormat.CSV -> Icons.Outlined.TableChart
+    DocumentFormat.CSV, DocumentFormat.XLSX -> Icons.Outlined.TableChart
+    DocumentFormat.PPTX -> Icons.Outlined.Description
     DocumentFormat.DOCX, DocumentFormat.TXT -> Icons.Outlined.Description
   }
   val containerTint = when (doc.status) {

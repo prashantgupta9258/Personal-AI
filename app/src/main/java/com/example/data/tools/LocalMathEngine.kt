@@ -45,22 +45,143 @@ object LocalMathEngine {
     // 2. Statistics (e.g., "stats: 4, 8, 15, 16, 23, 42")
     tryStatistics(input)?.let { return it }
 
-    // 3. Geometry quick formulas
+    // 3. Percentage increase/decrease & "what is P% of X"
+    tryPercentageWordProblem(input)?.let { return it }
+
+    // 4. Geometry quick formulas (including "area of circle with radius 7")
     tryGeometry(input)?.let { return it }
 
-    // 4. Polynomial derivative (e.g., "derivative of 3x^3 - 4x^2 + 5x - 2")
+    // 5. Polynomial derivative (e.g., "derivative of 3x^3 - 4x^2 + 5x - 2")
     tryPolynomialDerivative(input)?.let { return it }
 
-    // 5. Quadratic equation (e.g., "2x^2 - 5x - 3 = 0")
-    tryQuadraticEquation(input)?.let { return it }
+    // 6. Simultaneous 2x2 linear equations (e.g., "x + y = 10, x - y = 2")
+    trySystemOfTwoEquations(input)?.let { return it }
 
-    // 6. Linear equation (e.g., "3x + 7 = 22")
-    tryLinearEquation(input)?.let { return it }
+    // Strip natural-language wrappers like "solve ", "find x if " before algebraic parsers
+    val unwrapped = input
+      .replace(Regex("""^(?:please\s+)?(?:solve|find\s+x\s+(?:if|for|when|in)|calculate|compute|evaluate|eval)\s*[:\-]?\s*""", RegexOption.IGNORE_CASE), "")
+      .trim()
+      .trimEnd('?')
+      .trim()
 
-    // 7. Direct arithmetic / trig expression
-    tryEvaluateExpression(input)?.let { return it }
+    // 7. Quadratic equation (e.g., "2x^2 - 5x - 3 = 0")
+    tryQuadraticEquation(unwrapped)?.let { return it }
+
+    // 8. Linear equation (e.g., "3x + 7 = 22")
+    tryLinearEquation(unwrapped)?.let { return it }
+
+    // 9. Direct arithmetic / trig expression
+    tryEvaluateExpression(unwrapped)?.let { return it }
 
     return null
+  }
+
+  private fun tryPercentageWordProblem(raw: String): MathEngineResult? {
+    val lower = raw.trim().lowercase(Locale.ROOT).trimEnd('?')
+    Regex("""^(?:what\s+is\s+|find\s+|calculate\s+)?(\d+(?:\.\d+)?)\s*%\s*of\s*(\d+(?:\.\d+)?)$""")
+      .matchEntire(lower)?.let { m ->
+        val p = m.groupValues[1].toDoubleOrNull() ?: return null
+        val base = m.groupValues[2].toDoubleOrNull() ?: return null
+        val res = p * base / 100.0
+        val ok = base == 0.0 || abs((res / base) * 100.0 - p) < 1e-6
+        if (!ok) return null
+        return MathEngineResult(
+          true,
+          formatNum(res),
+          "## Percentage Calculation\n- `${formatNum(p)}% of ${formatNum(base)} = (${formatNum(p)} / 100) × ${formatNum(base)} = ${formatNum(res)}`",
+          "Back-check: (${formatNum(res)} / ${formatNum(base)}) × 100 = ${formatNum(p)}%.",
+        )
+      }
+    Regex("""^(increase|decrease)\s+(\d+(?:\.\d+)?)\s+by\s+(\d+(?:\.\d+)?)\s*%$""")
+      .matchEntire(lower)?.let { m ->
+        val isInc = m.groupValues[1] == "increase"
+        val base = m.groupValues[2].toDoubleOrNull() ?: return null
+        val pct = m.groupValues[3].toDoubleOrNull() ?: return null
+        val delta = base * pct / 100.0
+        val finalVal = if (isInc) base + delta else base - delta
+        val label = if (isInc) "Increase" else "Decrease"
+        return MathEngineResult(
+          true,
+          formatNum(finalVal),
+          "## Percentage $label\n- Change: `${formatNum(pct)}% × ${formatNum(base)} = ${formatNum(delta)}`\n- Result: `${formatNum(base)} ${if (isInc) "+" else "−"} ${formatNum(delta)} = ${formatNum(finalVal)}`",
+          "Back-check: |${formatNum(finalVal)} − ${formatNum(base)}| / ${formatNum(base)} = ${formatNum(pct)}%.",
+        )
+      }
+    return null
+  }
+
+  private fun trySystemOfTwoEquations(raw: String): MathEngineResult? {
+    val clean = raw
+      .replace("−", "-")
+      .replace(Regex("""^(?:solve\s+(?:the\s+system\s*:?\s*)?)""", RegexOption.IGNORE_CASE), "")
+      .trim()
+      .trimEnd('?')
+    val parts = clean.split(Regex("""[,;\n]|\band\b""", RegexOption.IGNORE_CASE))
+      .map { it.replace("\\s+".toRegex(), "").lowercase(Locale.ROOT) }
+      .filter { it.contains('=') && (it.contains('x') || it.contains('y')) }
+    if (parts.size != 2) return null
+
+    val eq1 = parseTwoVarLinearEquation(parts[0]) ?: return null
+    val eq2 = parseTwoVarLinearEquation(parts[1]) ?: return null
+    // a1*x + b1*y = c1 ; a2*x + b2*y = c2
+    val (a1, b1, c1) = eq1
+    val (a2, b2, c2) = eq2
+    val det = a1 * b2 - a2 * b1
+    if (abs(det) < 1e-12) {
+      val consistent = abs(a1 * c2 - a2 * c1) < 1e-12 && abs(b1 * c2 - b2 * c1) < 1e-12
+      val msg = if (consistent) "Infinite solutions (dependent system)" else "No solution (inconsistent system)"
+      return MathEngineResult(true, msg, "## System of Equations\n- Determinant = `0` → **$msg**.", "Verified via determinant check.")
+    }
+    val x = (c1 * b2 - c2 * b1) / det
+    val y = (a1 * c2 - a2 * c1) / det
+    val check1 = a1 * x + b1 * y
+    val check2 = a2 * x + b2 * y
+    val verified = abs(check1 - c1) < 1e-5 && abs(check2 - c2) < 1e-5
+    if (!verified) return null
+    return MathEngineResult(
+      isSolvedLocally = true,
+      headlineResult = "x = ${formatNum(x)}, y = ${formatNum(y)}",
+      stepsMarkdown = buildString {
+        append("## Simultaneous Linear Equations\n")
+        append("1. `${parts[0]}` and `${parts[1]}`\n")
+        append("2. Determinant: `D = (${formatNum(a1)})(${formatNum(b2)}) − (${formatNum(a2)})(${formatNum(b1)}) = ${formatNum(det)}`\n")
+        append("3. Cramer's rule:\n")
+        append("   - `x = (${formatNum(c1)}·${formatNum(b2)} − ${formatNum(c2)}·${formatNum(b1)}) / ${formatNum(det)} = ${formatNum(x)}`\n")
+        append("   - `y = (${formatNum(a1)}·${formatNum(c2)} − ${formatNum(a2)}·${formatNum(c1)}) / ${formatNum(det)} = ${formatNum(y)}`\n\n")
+        append("**Verification:** Eq1 LHS = `${formatNum(check1)}` (RHS `${formatNum(c1)}`), Eq2 LHS = `${formatNum(check2)}` (RHS `${formatNum(c2)}`)")
+      },
+      verificationNote = "Substituted back: Eq1=${formatNum(check1)}≈${formatNum(c1)}, Eq2=${formatNum(check2)}≈${formatNum(c2)}.",
+    )
+  }
+
+  private data class TwoVarEq(val a: Double, val b: Double, val c: Double)
+
+  private fun parseTwoVarLinearEquation(eq: String): TwoVarEq? {
+    val sides = eq.split('=')
+    if (sides.size != 2) return null
+    fun parseSide(side: String): Triple<Double, Double, Double>? {
+      if (side.isBlank()) return null
+      var a = 0.0; var b = 0.0; var k = 0.0
+      val terms = Regex("[+-]?[^+-]+").findAll(side).map { it.value.trim() }.toList()
+      for (t in terms) {
+        when {
+          t.endsWith("x") -> {
+            val s = t.removeSuffix("x").removeSuffix("*")
+            a += when (s) { "", "+" -> 1.0; "-" -> -1.0; else -> s.toDoubleOrNull() ?: return null }
+          }
+          t.endsWith("y") -> {
+            val s = t.removeSuffix("y").removeSuffix("*")
+            b += when (s) { "", "+" -> 1.0; "-" -> -1.0; else -> s.toDoubleOrNull() ?: return null }
+          }
+          else -> k += t.toDoubleOrNull() ?: return null
+        }
+      }
+      return Triple(a, b, k)
+    }
+    val l = parseSide(sides[0]) ?: return null
+    val r = parseSide(sides[1]) ?: return null
+    // Move x,y to left and constants to right: (l.a - r.a)x + (l.b - r.b)y = r.k - l.k
+    return TwoVarEq(l.first - r.first, l.second - r.second, r.third - l.third)
   }
 
   private fun formatNum(value: Double): String {

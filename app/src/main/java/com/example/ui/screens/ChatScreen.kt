@@ -167,9 +167,9 @@ fun ChatScreen(
         Spacer(modifier = Modifier.width(8.dp))
         Text(
           text = if (hasLoadedModel) {
-            "${engineStatus.activeModelName} is text-only. Load a Gemma 4 Vision model for image Q&A."
+            "${engineStatus.activeModelName} is text-only — images are read using offline OCR."
           } else {
-            "Load Gemma 4 E2B/E4B for offline image Q&A, or tap any image for OCR."
+            "Download Qwen2.5 1.5B Instruct in AI Models. Tap any image to run offline OCR."
           },
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,

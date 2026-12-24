@@ -33,6 +33,8 @@ object DocumentProcessor {
     listOf(
       pdfParser,
       DocxDocumentParser(),
+      XlsxDocumentParser(),
+      PptxDocumentParser(),
       TxtDocumentParser(),
       CsvDocumentParser(),
     ).forEach { parser ->
@@ -71,7 +73,7 @@ object DocumentProcessor {
 
       val format = DocumentValidation.detectFormat(rawMime, displayName)
         ?: throw DocumentParseException.UnsupportedFormat(
-          "Unsupported format for \"$displayName\". Please select a PDF, DOCX, TXT, or CSV file."
+          "Unsupported format for \"$displayName\". Please select a PDF, DOCX, XLSX, PPTX, TXT, or CSV file."
         )
 
       if (reportedSize > DocumentValidation.MAX_DOCUMENT_BYTES) {
@@ -171,6 +173,17 @@ object DocumentProcessor {
           DocumentProcessingStatus.READY
       }
 
+      val scannedPagesNote = when {
+        status == DocumentProcessingStatus.SCANNED_PDF ->
+          "No selectable text found. Run Offline OCR on this PDF to extract text."
+        format == DocumentFormat.PDF && parsed.metadata.scannedPageNumbers.isNotEmpty() -> {
+          val preview = parsed.metadata.scannedPageNumbers.take(6).joinToString(", ")
+          val extra = if (parsed.metadata.scannedPageNumbers.size > 6) "…" else ""
+          "Mixed PDF: page(s) $preview$extra have little/no selectable text and may need Offline OCR."
+        }
+        else -> ""
+      }
+
       val record = DocumentRecord(
         id = docId,
         attachmentId = attachment.id,
@@ -187,11 +200,7 @@ object DocumentProcessor {
         title = parsed.metadata.title,
         subject = parsed.metadata.subject,
         status = status,
-        errorMessage = if (status == DocumentProcessingStatus.SCANNED_PDF) {
-          "No selectable text found. Run Offline OCR on this PDF to extract text."
-        } else {
-          ""
-        },
+        errorMessage = scannedPagesNote,
         isScanned = parsed.metadata.isScanned,
         usedOcr = parsed.metadata.usedOcr,
         previewText = parsed.previewText,
@@ -208,22 +217,46 @@ object DocumentProcessor {
   }
 
   /**
-   * Runs offline ML Kit OCR across pages of a scanned PDF and re-chunks the extracted text.
+   * Runs offline ML Kit OCR across scanned/missing pages of a PDF while preserving selectable
+   * text pages on mixed PDFs, then re-chunks the merged pages in exact order.
    */
   suspend fun runOcrOnPdf(
     document: DocumentRecord,
+    context: Context? = null,
     onProgress: (stage: String, fraction: Float) -> Unit = { _, _ -> },
   ): Result<Pair<DocumentRecord, List<DocumentChunk>>> = withContext(Dispatchers.IO) {
     runCatching {
       val file = resolveFile(document.uriString)
         ?: error("PDF file is missing from local storage.")
-      val parsed = pdfParser.extractScannedPdfWithOcr(file, onProgress = onProgress).getOrThrow()
+      var existingSections: List<ParsedSection> = emptyList()
+      var missingPages: List<Int> = emptyList()
+      if (context != null) {
+        val textPass = pdfParser.parse(context, file, document.fileName) { _, _ -> }.getOrNull()
+        if (textPass != null && textPass.sections.isNotEmpty() && textPass.metadata.scannedPageNumbers.isNotEmpty()) {
+          existingSections = textPass.sections
+          missingPages = textPass.metadata.scannedPageNumbers
+        }
+      }
+      val parsed = pdfParser.extractScannedPdfWithOcr(
+        file = file,
+        targetPages = missingPages,
+        existingTextSections = existingSections,
+        onProgress = onProgress,
+      ).getOrThrow()
       val chunks = DocumentChunker.chunkSections(document.id, parsed.sections)
+      val unreadableNote = when {
+        chunks.isEmpty() -> "No readable text detected by offline OCR."
+        parsed.metadata.scannedPageNumbers.isNotEmpty() -> {
+          val preview = parsed.metadata.scannedPageNumbers.take(6).joinToString(", ")
+          "Offline OCR finished; page(s) $preview still had no readable text."
+        }
+        else -> ""
+      }
       val updated = document.copy(
         wordCount = parsed.totalWords,
         chunkCount = chunks.size,
         status = if (chunks.isNotEmpty()) DocumentProcessingStatus.READY else DocumentProcessingStatus.EMPTY,
-        errorMessage = if (chunks.isNotEmpty()) "" else "No readable text detected by offline OCR.",
+        errorMessage = unreadableNote,
         isScanned = true,
         usedOcr = true,
         previewText = parsed.previewText,

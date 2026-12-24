@@ -19,9 +19,16 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Offline PDF processor backed by Apache PDFBox-Android (text/metadata/encryption detection)
+ * Offline PDF processor backed by Apache PDFBox-Android (text/structure/metadata/encryption detection)
  * and Android's built-in PdfRenderer + bundled ML Kit Text Recognition v2 for page previews
- * and scanned PDF OCR.
+ * and scanned/mixed PDF OCR.
+ *
+ * Upgrades:
+ * - Detects headings/subheadings inside pages for sharper structural chunking & citations
+ * - Reconstructs aligned multi-space columns as Markdown table rows
+ * - Uses content-stream ordering fallback when position-sorted extraction interleaves multi-column lines
+ * - Normalizes equation & scientific symbols (`−`, `×`, `÷`, `Ω`) without losing prose
+ * - Supports selective OCR on missing/scanned pages of mixed PDFs without discarding text pages
  */
 class PdfDocumentParser : DocumentParser {
   override val supportedFormats: Set<DocumentFormat> = setOf(DocumentFormat.PDF)
@@ -67,27 +74,39 @@ class PdfDocumentParser : DocumentParser {
         val author = info?.author?.trim().orEmpty()
         val subject = info?.subject?.trim().orEmpty()
 
-        val stripper = PDFTextStripper().apply {
-          sortByPosition = true
-        }
+        val sortedStripper = PDFTextStripper().apply { sortByPosition = true }
+        val streamStripper = PDFTextStripper().apply { sortByPosition = false }
         val sections = mutableListOf<ParsedSection>()
         val scannedPages = mutableListOf<Int>()
 
         for (page in 1..pageCount) {
           currentCoroutineContext().ensureActive()
-          stripper.startPage = page
-          stripper.endPage = page
-          val rawText = runCatching { stripper.getText(pdDoc) }.getOrDefault("")
-          val normalized = normalizeExtractedText(rawText)
-          if (normalized.length < MIN_SELECTABLE_CHARS_PER_PAGE) {
+          sortedStripper.startPage = page
+          sortedStripper.endPage = page
+          val sortedRaw = runCatching { sortedStripper.getText(pdDoc) }.getOrDefault("")
+
+          // If position sorting shows heavy wide-gap column interleaving, prefer stream order
+          val chosenRaw = if (looksInterleavedTwoColumn(sortedRaw)) {
+            streamStripper.startPage = page
+            streamStripper.endPage = page
+            val streamRaw = runCatching { streamStripper.getText(pdDoc) }.getOrDefault("")
+            if (streamRaw.trim().length >= sortedRaw.trim().length * 0.85) streamRaw else sortedRaw
+          } else {
+            sortedRaw
+          }
+
+          val structured = structureExtractedPage(chosenRaw)
+          if (structured.length < MIN_SELECTABLE_CHARS_PER_PAGE) {
             scannedPages.add(page)
           }
-          if (normalized.isNotEmpty()) {
+          if (structured.isNotEmpty()) {
+            val heading = detectPrimaryHeading(structured)
+            val sectionTitle = if (heading != null) "Page $page: $heading" else "Page $page"
             sections.add(
               ParsedSection(
                 pageNumber = page,
-                sectionTitle = "Page $page",
-                content = normalized,
+                sectionTitle = sectionTitle,
+                content = structured,
               )
             )
           }
@@ -108,7 +127,7 @@ class PdfDocumentParser : DocumentParser {
             author = author,
             subject = subject,
             pageCount = pageCount,
-            isScanned = isMostlyScanned || hasNoText,
+            isScanned = isMostlyScanned || hasNoText || scannedPages.isNotEmpty(),
             usedOcr = false,
             scannedPageNumbers = scannedPages,
           ),
@@ -120,10 +139,15 @@ class PdfDocumentParser : DocumentParser {
   /**
    * Renders scanned/low-text PDF pages using Android's [PdfRenderer] and extracts text
    * offline with the bundled ML Kit Text Recognition v2 engine.
+   *
+   * When [existingTextSections] are provided (mixed PDF), selectable pages are preserved and
+   * OCR runs ONLY on [targetPages] (missing/low-text pages), keeping complete page numbering.
    */
   suspend fun extractScannedPdfWithOcr(
     file: File,
     maxPages: Int = DEFAULT_MAX_OCR_PAGES,
+    targetPages: List<Int> = emptyList(),
+    existingTextSections: List<ParsedSection> = emptyList(),
     onProgress: (stage: String, fraction: Float) -> Unit = { _, _ -> },
   ): Result<ParsedDocument> = withContext(Dispatchers.IO) {
     runCatching {
@@ -148,28 +172,38 @@ class PdfDocumentParser : DocumentParser {
           if (totalPages <= 0) {
             throw DocumentParseException.EmptyDocument("This PDF contains no pages.")
           }
-          val pagesToScan = minOf(totalPages, maxPages)
-          val sections = mutableListOf<ParsedSection>()
+          val pagesQueue = if (targetPages.isNotEmpty()) {
+            targetPages.filter { it in 1..totalPages }.distinct().sorted().take(maxPages)
+          } else {
+            (1..minOf(totalPages, maxPages)).toList()
+          }
+          val sectionsByPage = existingTextSections.associateBy { it.pageNumber }.toMutableMap()
+          val unreadablePages = mutableListOf<Int>()
 
-          for (index in 0 until pagesToScan) {
+          pagesQueue.forEachIndexed { idx, pageNum ->
             currentCoroutineContext().ensureActive()
-            val pageNum = index + 1
             onProgress(
-              "Running offline OCR on page $pageNum of $pagesToScan…",
-              index.toFloat() / pagesToScan.toFloat(),
+              "Running offline OCR on page $pageNum (${idx + 1}/${pagesQueue.size})…",
+              idx.toFloat() / pagesQueue.size.coerceAtLeast(1).toFloat(),
             )
-            val bitmap = renderPageFromRenderer(pdf, index, targetWidthPx = OCR_RENDER_WIDTH_PX)
+            val bitmap = renderPageFromRenderer(pdf, pageNum - 1, targetWidthPx = OCR_RENDER_WIDTH_PX)
             try {
               val ocr = OfflineOcrEngine.extractTextFromBitmap(bitmap).getOrNull()
               val text = ocr?.text?.trim().orEmpty()
               if (text.isNotEmpty()) {
-                sections.add(
-                  ParsedSection(
-                    pageNumber = pageNum,
-                    sectionTitle = "Page $pageNum (OCR)",
-                    content = text,
-                  )
+                val structured = structureExtractedPage(text)
+                val qualityNote = if (ocr != null && !ocr.quality.isReliable && ocr.quality.issues.isNotEmpty()) {
+                  "[OCR Caution: ${ocr.quality.issues.first()}]\n"
+                } else {
+                  ""
+                }
+                sectionsByPage[pageNum] = ParsedSection(
+                  pageNumber = pageNum,
+                  sectionTitle = "Page $pageNum (OCR)",
+                  content = "$qualityNote$structured".trim(),
                 )
+              } else {
+                unreadablePages.add(pageNum)
               }
             } finally {
               bitmap.recycle()
@@ -177,14 +211,15 @@ class PdfDocumentParser : DocumentParser {
           }
 
           onProgress("Finished offline OCR", 1f)
+          val ordered = sectionsByPage.values.sortedBy { it.pageNumber }
           ParsedDocument(
             format = DocumentFormat.PDF,
-            sections = sections,
+            sections = ordered,
             metadata = DocumentMetadata(
               pageCount = totalPages,
               isScanned = true,
               usedOcr = true,
-              scannedPageNumbers = emptyList(),
+              scannedPageNumbers = unreadablePages,
             ),
           )
         }
@@ -194,7 +229,7 @@ class PdfDocumentParser : DocumentParser {
 
   companion object {
     private const val MIN_SELECTABLE_CHARS_PER_PAGE = 20
-    private const val DEFAULT_MAX_OCR_PAGES = 25
+    private const val DEFAULT_MAX_OCR_PAGES = 40
     private const val OCR_RENDER_WIDTH_PX = 1440
     private const val PREVIEW_RENDER_WIDTH_PX = 960
     private val initialized = AtomicBoolean(false)
@@ -242,11 +277,101 @@ class PdfDocumentParser : DocumentParser {
       }
     }
 
-    private fun normalizeExtractedText(raw: String): String =
-      raw.replace("\r\n", "\n")
+    /** Detects wide mid-line whitespace gaps repeated across prose lines (2-column layout symptom). */
+    internal fun looksInterleavedTwoColumn(raw: String): Boolean {
+      val lines = raw.lines().filter { it.trim().length >= 35 }
+      if (lines.size < 8) return false
+      val wideGapLines = lines.count { line ->
+        Regex("""[a-z.,;:] {6,}[A-Z]""").containsMatchIn(line)
+      }
+      return wideGapLines.toFloat() / lines.size >= 0.45f
+    }
+
+    /**
+     * Normalizes math/symbol characters, preserves multi-column tables as Markdown rows,
+     * and tags likely headings/subheadings cleanly.
+     */
+    internal fun structureExtractedPage(raw: String): String {
+      if (raw.isBlank()) return ""
+      val normalized = raw
+        .replace("\r\n", "\n")
         .replace('\r', '\n')
+        .replace("−", "-")
+        .replace("×", "*")
+        .replace("÷", "/")
+        .replace("ﬁ", "fi")
+        .replace("ﬂ", "fl")
         .replace(Regex("[ \t]+\n"), "\n")
+
+      val rawLines = normalized.lines()
+      val out = mutableListOf<String>()
+      var tableBuffer = mutableListOf<List<String>>()
+
+      fun flushTable() {
+        if (tableBuffer.size >= 2) {
+          val maxCols = tableBuffer.maxOf { it.size }
+          val padded = tableBuffer.map { r -> if (r.size < maxCols) r + List(maxCols - r.size) { "" } else r }
+          out.add("| " + padded.first().joinToString(" | ") { it.ifEmpty { " " } } + " |")
+          out.add("| " + List(maxCols) { "---" }.joinToString(" | ") + " |")
+          padded.drop(1).forEach { r ->
+            out.add("| " + r.joinToString(" | ") { it.replace("|", "\\|") } + " |")
+          }
+          out.add("")
+        } else {
+          tableBuffer.forEach { r -> out.add(r.joinToString("  ")) }
+        }
+        tableBuffer.clear()
+      }
+
+      for (line in rawLines) {
+        val trimmed = line.trim()
+        if (trimmed.isEmpty()) {
+          flushTable()
+          out.add("")
+          continue
+        }
+        // Detect aligned tabular rows separated by 2+ spaces with 3+ cells
+        val cells = trimmed.split(Regex("\\s{2,}")).map { it.trim() }.filter { it.isNotEmpty() }
+        if (cells.size >= 3 && cells.all { it.length <= 42 }) {
+          tableBuffer.add(cells)
+          continue
+        }
+        flushTable()
+        if (isLikelyHeading(trimmed)) {
+          out.add("## $trimmed")
+        } else {
+          out.add(trimmed.replace(Regex("[ \t]{2,}"), " "))
+        }
+      }
+      flushTable()
+
+      return out.joinToString("\n")
         .replace(Regex("\n{3,}"), "\n\n")
         .trim()
+    }
+
+    private fun isLikelyHeading(line: String): Boolean {
+      if (line.length !in 4..72) return false
+      if (line.endsWith(".") || line.endsWith(",") || line.endsWith(";")) return false
+      if (Regex("""^(?:CHAPTER|SECTION|UNIT|MODULE|PART)\s+\d+""", RegexOption.IGNORE_CASE).containsMatchIn(line)) {
+        return true
+      }
+      if (Regex("""^\d+(?:\.\d+){0,2}\s+[A-Z]""").containsMatchIn(line) && line.split(" ").size <= 9) {
+        return true
+      }
+      val letters = line.filter { it.isLetter() }
+      if (letters.length in 4..48 && letters.all { it.isUpperCase() } && line.split(" ").size <= 8) {
+        return true
+      }
+      return false
+    }
+
+    internal fun detectPrimaryHeading(structured: String): String? =
+      structured.lines()
+        .firstOrNull { it.startsWith("## ") }
+        ?.removePrefix("## ")
+        ?.trim()
+        ?.take(56)
+        ?.takeIf { it.length >= 3 }
   }
 }

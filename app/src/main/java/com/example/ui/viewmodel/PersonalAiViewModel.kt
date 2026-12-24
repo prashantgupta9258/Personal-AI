@@ -14,6 +14,8 @@ import com.example.data.ai.OnlineKnowledgeFetcher
 import com.example.data.chat.ChatPromptBuilder
 import com.example.data.connectivity.ConnectivityMonitor
 import com.example.data.connectivity.ConnectivityStatus
+import com.example.data.reasoning.AnswerVerificationEngine
+import com.example.data.reasoning.QuestionUnderstandingEngine
 import java.util.concurrent.atomic.AtomicBoolean
 import com.example.data.email.EmailActivityItem
 import com.example.data.email.EmailActivityType
@@ -794,7 +796,7 @@ class PersonalAiViewModel(
     _pdfOcrStage.value = "Preparing PDF pages…"
     viewModelScope.launch {
       try {
-        DocumentProcessor.runOcrOnPdf(document) { stage, _ ->
+        DocumentProcessor.runOcrOnPdf(document, context = getApplication()) { stage, _ ->
           _pdfOcrStage.value = stage
         }.onSuccess { (updated, chunks) ->
           storage.saveDocumentWithChunks(updated, chunks)
@@ -1052,7 +1054,7 @@ class PersonalAiViewModel(
     val net = connectivityMonitor.currentStatus()
     if (!net.isOnline) return
 
-    val starter = LocalEngineRegistry.findById(settingsRepo.settings.first().defaultModelId)
+    val starter = LocalEngineRegistry.findById(LocalEngineRegistry.DEFAULT_MODEL_ID)
     val caps = DeviceCapabilityChecker.inspect(getApplication())
     _deviceCapabilities.value = caps
     val requiredSpace = starter.expectedSizeBytes + 128L * 1024L * 1024L
@@ -1323,16 +1325,97 @@ class PersonalAiViewModel(
 
       val hasImages = imageFilePaths.isNotEmpty()
       val hasAnyDocs = history.any { it.attachments.any { att -> att.type == AttachmentType.DOCUMENT } }
-      val instantReply = ChatPromptBuilder.tryInstantReply(
-        prompt = prompt,
-        hasAttachments = hasImages || hasAnyDocs,
-      )
-      if (instantReply != null) {
+
+      // Extract & validate offline OCR text for attached images so text-only models (e.g., Qwen3 0.6B)
+      // actually READ the question instead of hallucinating blindly on an empty image prompt!
+      val ocrExtractedParts = mutableListOf<String>()
+      val ocrWarnings = mutableListOf<String>()
+      if (hasImages) {
+        val imageAtts = latestUserWithImages?.attachments?.filter { it.type == AttachmentType.IMAGE }.orEmpty()
+        for (att in imageAtts) {
+          val cachedText = att.ocrText.trim()
+          if (cachedText.isNotEmpty()) {
+            val normText = OfflineOcrEngine.normalizeOcrMathText(cachedText)
+            val qCheck = OfflineOcrEngine.assessOcrQuality(normText)
+            if (!qCheck.isReliable) ocrWarnings.addAll(qCheck.issues)
+            ocrExtractedParts.add(normText)
+          } else {
+            val file = ImageProcessor.resolveFileFromUri(att.uriString)
+              ?: ImageProcessor.resolveFileFromUri(att.processedUri)
+            if (file != null) {
+              OfflineOcrEngine.extractTextFromFile(file).onSuccess { ocr ->
+                if (ocr.text.isNotBlank()) {
+                  storage.updateAttachmentOcr(att.id, ocr.text, ocr.detectedLanguage)
+                  ocrExtractedParts.add(ocr.text)
+                }
+                if (!ocr.quality.isReliable) {
+                  ocrWarnings.addAll(ocr.quality.issues)
+                }
+                if (ocr.requiresVisionModelForFullUnderstanding && !aiEngine.getModelStatus().loadedSupportsVision) {
+                  ocrWarnings.add(
+                    "This image looks like a diagram/chart or has very little readable text. Qwen2.5 1.5B Instruct is text-only and cannot interpret arrows, shapes, or layout directly from pixels."
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+      val ocrCombinedText = ocrExtractedParts.joinToString("\n\n").trim()
+      val activeSupportsVision = aiEngine.getModelStatus().loadedSupportsVision
+      val effectivePrompt = when {
+        hasImages && ocrCombinedText.isNotBlank() && !activeSupportsVision ->
+          buildString {
+            if (prompt.isNotBlank()) append(prompt.trim()).append("\n\n")
+            append("Text read from uploaded image:\n").append(ocrCombinedText)
+          }
+        hasImages && ocrCombinedText.isNotBlank() ->
+          buildString {
+            append(prompt.ifBlank { "Read and solve the question shown in the image." })
+            append("\n\nOCR text (double-check against image):\n").append(ocrCombinedText)
+          }
+        else -> prompt
+      }
+
+      // If text-only model + image produced NO readable OCR text, warn honestly instead of guessing
+      if (hasImages && ocrCombinedText.isBlank() && !activeSupportsVision && prompt.length < 40) {
+        val msg = buildString {
+          append("I could not reliably read text from the uploaded image using offline OCR")
+          if (ocrWarnings.isNotEmpty()) {
+            append(" (${ocrWarnings.distinct().joinToString("; ")})")
+          }
+          append(".\n\nTips: crop tightly around the question, keep the photo bright & straight, use printed English/math text, or type/paste the question directly.")
+        }
         storage.saveMessage(
           ChatMessage(
             conversationId = conversationId,
             role = MessageRole.ASSISTANT,
-            content = instantReply,
+            content = msg,
+            status = MessageStatus.SENT,
+          )
+        )
+        _isGenerating.value = false
+        return@launch
+      }
+
+      // Unified Question Understanding + Deterministic Verified Solver / Clarification Pipeline
+      val instantReply = ChatPromptBuilder.buildVerifiedInstantReply(
+        prompt = if (hasImages && ocrCombinedText.isNotBlank() && prompt.length < 30) ocrCombinedText else effectivePrompt,
+        history = history,
+        hasImages = hasImages && ocrCombinedText.isBlank(),
+        hasAttachedDocs = hasAnyDocs,
+      )
+      if (instantReply != null) {
+        val finalInstant = if (hasImages && ocrWarnings.isNotEmpty()) {
+          "> *OCR caution: ${ocrWarnings.distinct().joinToString(" ")} Please double-check the extracted numbers.*\n\n$instantReply"
+        } else {
+          instantReply
+        }
+        storage.saveMessage(
+          ChatMessage(
+            conversationId = conversationId,
+            role = MessageRole.ASSISTANT,
+            content = finalInstant,
             status = MessageStatus.SENT,
           )
         )
@@ -1347,14 +1430,14 @@ class PersonalAiViewModel(
         s.onlineQuickFactsEnabled &&
         isAppInForeground.get() &&
         connectivityMonitor.currentStatus().isOnline &&
-        ChatPromptBuilder.shouldUseOnlineLookup(prompt, hasAttachments = false)
+        ChatPromptBuilder.shouldUseOnlineLookup(effectivePrompt, hasAttachments = false)
 
       val onlineFact = if (allowOnlineLookup) {
         OnlineKnowledgeFetcher.fetchQuickFact(
-          rawPrompt = prompt,
+          rawPrompt = effectivePrompt,
           isAppInForeground = isAppInForeground.get(),
           isOnline = connectivityMonitor.currentStatus().isOnline,
-          preferHindi = ChatPromptBuilder.prefersDevanagariHindi(prompt),
+          preferHindi = ChatPromptBuilder.prefersDevanagariHindi(effectivePrompt),
         )
       } else {
         null
@@ -1448,7 +1531,7 @@ class PersonalAiViewModel(
       _lastCitedSources.value = docRetrieval?.citedSourcesSummary?.takeIf { it.isNotBlank() }
 
       val chatPlan = ChatPromptBuilder.buildPlan(
-        prompt = prompt,
+        prompt = effectivePrompt,
         history = history,
         userTemperature = s.temperature,
         userMaxOutputTokens = s.maxOutputTokens,
@@ -1461,7 +1544,10 @@ class PersonalAiViewModel(
       val memoryBlock = buildString {
         if (s.longTermMemoryEnabled && !chatPlan.suppressMemory) {
           val enabled = storage.getEnabledMemoryEntries()
-          val promptKeywords = OnlineKnowledgeFetcher.extractKeywords(prompt).toSet()
+          val memoryQuery = listOf(effectivePrompt, chatPlan.activeTopicHint)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+          val promptKeywords = OnlineKnowledgeFetcher.extractKeywords(memoryQuery).toSet()
           val relevantEntries = enabled.filter { entry ->
             if (entry.category == MemoryCategory.PREFERENCE) {
               true
@@ -1502,6 +1588,8 @@ class PersonalAiViewModel(
       val assistantId = UUID.randomUUID().toString()
       val buffer = StringBuilder()
       var lastPersistTime = 0L
+      var pendingCodeContinuationSource: String? = null
+      var completedWithCodeContinuation = false
 
       try {
         aiEngine.streamResponse(
@@ -1533,21 +1621,51 @@ class PersonalAiViewModel(
             is LocalInferenceEvent.Completed -> {
               _streamingSpeedTps.value = event.tokensPerSecond
               _omittedHistoryCount.value = event.omittedHistoryCount
-              val finalContent = event.fullText.ifBlank { buffer.toString() }
-              storage.updateMessage(
-                ChatMessage(
-                  id = assistantId,
-                  conversationId = conversationId,
-                  role = MessageRole.ASSISTANT,
-                  content = finalContent,
-                  status = MessageStatus.SENT,
-                )
-              )
-              if (conversationDocs.size == 1 &&
-                prompt.contains("summarize", ignoreCase = true) &&
-                finalContent.isNotBlank()
+              val rawFinal = event.fullText.ifBlank { buffer.toString() }
+              if (chatPlan.taskKind == com.example.data.chat.ChatTaskKind.CODING &&
+                AnswerVerificationEngine.needsCodeContinuation(rawFinal) &&
+                rawFinal.length >= 40
               ) {
-                storage.updateDocumentSummary(conversationDocs.first().id, finalContent.take(1600))
+                pendingCodeContinuationSource = rawFinal
+                storage.updateMessage(
+                  ChatMessage(
+                    id = assistantId,
+                    conversationId = conversationId,
+                    role = MessageRole.ASSISTANT,
+                    content = rawFinal,
+                    status = MessageStatus.PENDING,
+                  )
+                )
+              } else {
+                completedWithCodeContinuation = true
+                val verification = AnswerVerificationEngine.verifyAndRefine(
+                  analysis = chatPlan.analysis ?: QuestionUnderstandingEngine.analyze(effectivePrompt, history, hasImages, hasAnyDocs),
+                  generatedText = rawFinal,
+                  verifiedSolution = chatPlan.verifiedSolution,
+                  usedOnlineContext = onlineContextText.isNotBlank(),
+                  hasDocContext = conversationDocs.isNotEmpty(),
+                  activeTopicHint = chatPlan.activeTopicHint,
+                )
+                val finalContent = if (hasImages && ocrWarnings.isNotEmpty()) {
+                  "> *OCR caution: ${ocrWarnings.distinct().joinToString(" ")} Please double-check the extracted numbers.*\n\n${verification.refinedAnswer}"
+                } else {
+                  verification.refinedAnswer
+                }
+                storage.updateMessage(
+                  ChatMessage(
+                    id = assistantId,
+                    conversationId = conversationId,
+                    role = MessageRole.ASSISTANT,
+                    content = finalContent,
+                    status = MessageStatus.SENT,
+                  )
+                )
+                if (conversationDocs.size == 1 &&
+                  prompt.contains("summarize", ignoreCase = true) &&
+                  finalContent.isNotBlank()
+                ) {
+                  storage.updateDocumentSummary(conversationDocs.first().id, finalContent.take(1600))
+                }
               }
             }
             is LocalInferenceEvent.Stopped -> {
@@ -1587,6 +1705,91 @@ class PersonalAiViewModel(
                   status = MessageStatus.ERROR,
                 )
               )
+            }
+          }
+        }
+
+        // Single automatic continuation pass when generated code was cut off mid-block or mid-brace
+        val truncatedCode = pendingCodeContinuationSource
+        if (truncatedCode != null && !completedWithCodeContinuation) {
+          val tailSnippet = truncatedCode.takeLast(520)
+          val contPrompt = "Continue this exact code from where it stopped. Output ONLY the remaining lines needed to finish the program and close all braces and the ``` fence. Do NOT restart or repeat earlier lines:\n\n$tailSnippet"
+          val contConfig = inferenceConfig.copy(
+            temperature = 0.2f,
+            maxOutputTokens = if (effectiveContextWindow <= 1536) 520 else 768,
+            systemInstruction = "Continue the unfinished code directly from the exact last line and close every brace and ``` fence. Do not restart.",
+            memoryContext = "",
+            forceFreshSession = true,
+          )
+          val contBuf = StringBuilder()
+          aiEngine.streamResponse(
+            conversationId = conversationId,
+            prompt = contPrompt,
+            history = emptyList(),
+            config = contConfig,
+          ).collect { ev ->
+            when (ev) {
+              is LocalInferenceEvent.Token -> {
+                contBuf.append(ev.chunk)
+                _streamingSpeedTps.value = ev.tokensPerSecond
+              }
+              is LocalInferenceEvent.Completed -> {
+                val merged = AnswerVerificationEngine.mergeCodeContinuation(
+                  truncatedCode,
+                  ev.fullText.ifBlank { contBuf.toString() },
+                )
+                val verification = AnswerVerificationEngine.verifyAndRefine(
+                  analysis = chatPlan.analysis ?: QuestionUnderstandingEngine.analyze(effectivePrompt, history, hasImages, hasAnyDocs),
+                  generatedText = merged,
+                  verifiedSolution = chatPlan.verifiedSolution,
+                  usedOnlineContext = onlineContextText.isNotBlank(),
+                  hasDocContext = conversationDocs.isNotEmpty(),
+                  activeTopicHint = chatPlan.activeTopicHint,
+                )
+                storage.updateMessage(
+                  ChatMessage(
+                    id = assistantId,
+                    conversationId = conversationId,
+                    role = MessageRole.ASSISTANT,
+                    content = verification.refinedAnswer,
+                    status = MessageStatus.SENT,
+                  )
+                )
+              }
+              is LocalInferenceEvent.Stopped -> {
+                val merged = AnswerVerificationEngine.mergeCodeContinuation(
+                  truncatedCode,
+                  ev.partialText.ifBlank { contBuf.toString() },
+                )
+                storage.updateMessage(
+                  ChatMessage(
+                    id = assistantId,
+                    conversationId = conversationId,
+                    role = MessageRole.ASSISTANT,
+                    content = merged,
+                    status = MessageStatus.STOPPED,
+                  )
+                )
+              }
+              else -> {
+                val verification = AnswerVerificationEngine.verifyAndRefine(
+                  analysis = chatPlan.analysis ?: QuestionUnderstandingEngine.analyze(effectivePrompt, history, hasImages, hasAnyDocs),
+                  generatedText = truncatedCode,
+                  verifiedSolution = chatPlan.verifiedSolution,
+                  usedOnlineContext = onlineContextText.isNotBlank(),
+                  hasDocContext = conversationDocs.isNotEmpty(),
+                  activeTopicHint = chatPlan.activeTopicHint,
+                )
+                storage.updateMessage(
+                  ChatMessage(
+                    id = assistantId,
+                    conversationId = conversationId,
+                    role = MessageRole.ASSISTANT,
+                    content = verification.refinedAnswer,
+                    status = MessageStatus.SENT,
+                  )
+                )
+              }
             }
           }
         }
@@ -2834,7 +3037,11 @@ class PersonalAiViewModel(
             AiToolId.CODING -> s.temperature.coerceAtMost(0.55f)
             else -> s.temperature.coerceAtMost(0.8f)
           },
-          maxOutputTokens = s.maxOutputTokens.coerceAtLeast(640),
+          maxOutputTokens = if (toolId == AiToolId.CODING) {
+            s.maxOutputTokens.coerceAtLeast(896)
+          } else {
+            s.maxOutputTokens.coerceAtLeast(640)
+          },
           contextLength = s.contextLength,
           preferGpu = s.preferGpuBackend,
         )

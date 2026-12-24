@@ -53,6 +53,8 @@ data class ImageLibraryItem(
 enum class DocumentFormat(val label: String, val extension: String) {
   PDF("PDF", "pdf"),
   DOCX("DOCX", "docx"),
+  XLSX("XLSX", "xlsx"),
+  PPTX("PPTX", "pptx"),
   TXT("TXT", "txt"),
   CSV("CSV", "csv"),
 }
@@ -314,7 +316,7 @@ data class AiModelDescriptor(
 
 data class InferenceConfig(
   val temperature: Float = 0.5f,
-  val maxOutputTokens: Int = 384,
+  val maxOutputTokens: Int = 768,
   val contextLength: Int = 2048,
   val topK: Int = 24,
   val topP: Float = 0.88f,
@@ -327,7 +329,7 @@ data class InferenceConfig(
 data class AppSettings(
   val themeMode: ThemeMode = ThemeMode.LIGHT,
   val language: String = "English",
-  val defaultModelId: String = "qwen3-0.6b-nothink-int4",
+  val defaultModelId: String = "qwen2.5-1.5b-it",
   val preferOfflineMode: Boolean = true,
   val autoCacheAssets: Boolean = true,
   val saveChatHistory: Boolean = true,
@@ -335,7 +337,7 @@ data class AppSettings(
   val sendWithEnter: Boolean = true,
   val showTimestamps: Boolean = true,
   val temperature: Float = 0.5f,
-  val maxOutputTokens: Int = 384,
+  val maxOutputTokens: Int = 768,
   val contextLength: Int = 2048,
   val preferGpuBackend: Boolean = true,
   val longTermMemoryEnabled: Boolean = true,

@@ -1,0 +1,154 @@
+package com.example.data.reasoning
+
+import com.example.domain.model.ChatMessage
+import com.example.domain.model.MessageRole
+import java.util.Locale
+
+data class ResolvedFollowUp(
+  val isFollowUp: Boolean,
+  val previousUserQuestion: String = "",
+  val activeTopic: String = "",
+  val inheritedSubject: QuestionSubject? = null,
+  val contextCue: String = "",
+)
+
+/**
+ * Context-aware follow-up resolver.
+ *
+ * Understands natural elliptical follow-ups such as:
+ * - User: "What is a variable in C?" -> "Give me an example."
+ * - User: "Explain recursion." -> "Now in Python." / "Simpler please."
+ * - User: "Solve 3x + 7 = 22" -> "Explain step 2."
+ *
+ * Preserves the active topic & subject from earlier turns and instructs the model
+ * to answer ONLY the new request without repeating earlier explanations unnecessarily.
+ */
+object ContextResolver {
+
+  private val WORD_REGEX = Regex("""[\p{L}\p{N}_+#]+""")
+
+  private val FOLLOW_UP_PHRASES = listOf(
+    "give me an example", "give an example", "show me an example", "show an example",
+    "for example", "another example", "one more example", "example please", "example of it",
+    "example of this", "sample code", "code example", "show code", "give code",
+    "show me how", "how does it work", "how do i use it", "what does it do",
+    "explain it", "explain that", "explain this", "explain more", "explain simply",
+    "explain simpler", "explain better", "tell me more", "more detail", "in detail",
+    "make it simpler", "make it shorter", "make it longer", "make it easy",
+    "keep going", "go on", "continue", "next step", "what else", "anything else",
+    "is there another", "any other way", "simpler way", "better way", "why is that",
+    "why so", "how so", "what about", "how about", "and in ", "now in ",
+    "same in ", "convert it", "translate it", "rewrite it", "shorten it",
+    "fix it", "fix this", "debug it", "debug this", "edit it", "modify it",
+    "update it", "improve it", "repeat that", "above", "previous", "earlier",
+    "same thing", "that one", "this one", "those ", "these ", "its uses",
+    "its syntax", "its formula", "its advantage", "its disadvantage",
+    "step 1", "step 2", "step 3", "second step", "first step", "last step",
+    "in hindi", "in english", "in hinglish", "short me", "easy me", "detail me",
+    "hindi me", "english me", "hinglish me", "isko", "iske", "isse", "usse",
+    "uska", "uski", "is wale", "upar", "pichla", "dobara", "aur batao",
+    "aur chhota", "aur bada", "short kar", "change kar", "iska example",
+    "ek example", "example do", "example dikhao", "aur ek", "phir se",
+  )
+
+  private val SHORT_FOLLOW_UP_WORDS = setOf(
+    "more", "continue", "next", "why", "how", "example", "examples", "another",
+    "simpler", "shorter", "longer", "elaborate", "expand", "verify", "explain",
+    "aur", "kyu", "kyun", "kaise", "samjhao", "hindi", "hinglish", "english",
+    "code", "syntax", "uses", "pros", "cons", "please", "plz", "pls", "simply",
+    "simple", "briefly", "short", "detail", "details", "it", "this", "that",
+    "one", "me", "give", "show", "in", "batao", "dikhao", "karo", "do", "ek",
+  )
+
+  private val LEADING_CONTINUATION_REGEX = Regex(
+    """^(and|also|then|but|so|now|or|what about|how about|in|with|using)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+
+  private val STANDALONE_NEW_TOPIC_REGEX = Regex(
+    """^(hi+|hey+|hello+|namaste|good\s+(morning|afternoon|evening|night)|bye+|thanks|thank\s+you|what\s+is\s+your\s+name|who\s+are\s+you)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+
+  fun isFollowUp(normalizedQuestion: String, history: List<ChatMessage>): Boolean {
+    val hasPriorAssistant = history.any { it.role == MessageRole.ASSISTANT && it.content.isNotBlank() }
+    if (!hasPriorAssistant) return false
+
+    val clean = normalizedQuestion.trim()
+    val lower = clean.lowercase(Locale.ROOT)
+    if (clean.isEmpty() || STANDALONE_NEW_TOPIC_REGEX.containsMatchIn(lower)) return false
+
+    val words = WORD_REGEX.findAll(lower).map { it.value }.toList()
+    if (words.isNotEmpty() && words.size <= 3 && words.all { it in SHORT_FOLLOW_UP_WORDS }) return true
+    if (FOLLOW_UP_PHRASES.any { lower.contains(it) }) return true
+    if (words.size <= 6 && LEADING_CONTINUATION_REGEX.containsMatchIn(lower)) return true
+
+    // Pronoun-anchored short question ("Where is it used?", "When was that?")
+    if (words.size <= 7 && Regex("""\b(it|its|that|this|they|them|their|there)\b""").containsMatchIn(lower)) {
+      return true
+    }
+    return false
+  }
+
+  fun resolve(
+    normalizedQuestion: String,
+    history: List<ChatMessage>,
+  ): ResolvedFollowUp {
+    if (!isFollowUp(normalizedQuestion, history)) {
+      return ResolvedFollowUp(isFollowUp = false)
+    }
+
+    // Walk backwards to find the most recent substantive USER question (skipping bare "more"/"example" follow-ups)
+    val priorUsers = history
+      .filter { it.role == MessageRole.USER && it.content.isNotBlank() }
+      .dropLastWhile { it.content.trim().equals(normalizedQuestion.trim(), ignoreCase = true) }
+
+    val nonTopicNoise = setOf(
+      "hi", "hii", "hello", "hey", "namaste", "why", "ok", "okay", "hmm",
+      "mere ko answer do", "answer do", "jawab do", "to hal chal", "hal chal", "kya hal hai",
+    )
+    val anchorUser = priorUsers.asReversed().firstOrNull { msg ->
+      val clean = msg.content.trim().lowercase(Locale.ROOT).trimEnd('?', '.', '!')
+      val w = WORD_REGEX.findAll(clean).count()
+      w >= 4 && clean !in nonTopicNoise && !FOLLOW_UP_PHRASES.any { clean == it }
+    } ?: priorUsers.lastOrNull { msg ->
+      val clean = msg.content.trim().lowercase(Locale.ROOT).trimEnd('?', '.', '!')
+      clean !in nonTopicNoise
+    }
+
+    val prevText = anchorUser?.content?.trim().orEmpty()
+    val activeTopic = extractTopicPhrase(prevText)
+    val prevAnalysis = if (prevText.isNotBlank()) {
+      QuestionUnderstandingEngine.classifySubjectAndTopic(
+        normalized = QuestionUnderstandingEngine.normalizeQuestion(prevText).first,
+        quantities = emptyList(),
+        conditions = emptyList(),
+      )
+    } else null
+
+    val inheritedSubject = prevAnalysis?.first?.takeIf { it != QuestionSubject.GENERAL_CHAT }
+    val cue = if (prevText.isNotBlank()) {
+      "Context from previous question: \"${prevText.take(160)}\". Answer ONLY what the user asks now without repeating the full previous explanation."
+    } else {
+      "Answer ONLY what the user asks now using the earlier chat context without repeating earlier explanations."
+    }
+
+    return ResolvedFollowUp(
+      isFollowUp = true,
+      previousUserQuestion = prevText,
+      activeTopic = activeTopic,
+      inheritedSubject = inheritedSubject,
+      contextCue = cue,
+    )
+  }
+
+  private fun extractTopicPhrase(prevQuestion: String): String {
+    if (prevQuestion.isBlank()) return ""
+    var t = prevQuestion.trim().trimEnd('?', '.', '!')
+    t = t.replace(
+      Regex("""^(what\s+is\s+(?:an?\s+)?|what\s+are\s+|explain\s+|define\s+|tell\s+me\s+about\s+|how\s+does\s+|how\s+to\s+|write\s+(?:an?\s+)?|describe\s+)""", RegexOption.IGNORE_CASE),
+      "",
+    ).trim()
+    return t.take(80)
+  }
+}
