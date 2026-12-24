@@ -6,6 +6,7 @@ on:
     paths:
       - "web/**"
       - "apk-parts/**"
+      - "scripts/vercel-build.sh"
       - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 

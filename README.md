@@ -4,6 +4,8 @@
 
 ## Latest APK Build (`v1.4.1`, `versionCode 6`)
 
+- **Direct APK Download (GitHub Releases):** [`personal-ai.apk` (Latest)](https://github.com/prashantgupta9258/Personal-AI/releases/latest/download/personal-ai.apk) · [All Releases](https://github.com/prashantgupta9258/Personal-AI/releases)
+- **GitHub Pages Download Portal:** [`prashantgupta9258.github.io/Personal-AI/`](https://prashantgupta9258.github.io/Personal-AI/)
 - **Size:** `~72 MB` (`74,982,029` bytes, 64-bit `arm64-v8a`, native `zip -d` + 16KB zero-padded `zipalign` + `apksigner --alignment-preserved` v1/v2/v3 signed)
 - **Chunks:** `apk-parts/personal-ai.apk.part00` .. `part07` (8 chunks, `< 9.5 MB` each, protected by `.gitattributes` binary rules)
 - **SHA-256:** `cd942c3a06b97ae2c9d9d921fd0f488360d3cfbcc605495e9089b5d387ce4d3f`
@@ -15,25 +17,24 @@
 ## Project Structure
 
 - `app/` — Native Android phone & tablet application (`com.aistudio.personalai.vktqzm`, adaptive `PermanentNavigationDrawer` on `≥840 dp` tablets and 3-column grid on `≥600 dp`)
-- `apk-parts/` — Signed `arm64-v8a` APK split into `< 9.5 MB` chunks (reassembled automatically on Vercel and GitHub Pages)
+- `apk-parts/` — Signed `arm64-v8a` APK split into `< 9.5 MB` chunks (reassembled automatically on Vercel, GitHub Pages, and GitHub Releases)
 - `web/` — Phone & tablet responsive static Download Portal with a slide-out **Menu → Download App (.apk)** option (works on **Vercel** and **GitHub Pages**)
 - `vercel.json` — Ready-to-deploy Vercel configuration that assembles `apk-parts/` → `web/downloads/personal-ai.apk` with exact byte/SHA-256 verification and proper APK headers
-- `.github/workflows/android-build.yml` — Runs unit tests, builds & cleanly repacks `personal-ai.apk`, verifies alignment/signatures, and attaches APK to GitHub Releases on pushes / `v*` tags
+- `.github/workflows/android-build.yml` — Immediately publishes & updates the `latest` GitHub Release APK (`personal-ai.apk`) from `apk-parts/`, runs unit tests, builds & verifies APK from source
 - `.github/workflows/deploy-pages.yml` — Assembles & verifies APK from `apk-parts/` and deploys the Download Portal to **GitHub Pages**
 
 ---
 
-## 1. Deploy on GitHub (Auto-Build APK + Download Portal)
+## 1. Deploy on GitHub (Auto-Update Releases APK + GitHub Pages Portal)
 
 1. Push this repository to GitHub (`prashantgupta9258/Personal-AI`) using the **GitHub** button in AI Studio.
 2. Open your repo **Settings → Actions → General → Workflow permissions** and select **Read and write permissions**.
-3. To publish a downloadable APK for users, push a version tag:
+3. Every push to `main` automatically updates the **`latest` GitHub Release** (`https://github.com/prashantgupta9258/Personal-AI/releases/latest/download/personal-ai.apk`), and pushing a `v*` tag creates a versioned release:
    ```bash
    git tag v1.4.1
    git push origin v1.4.1
    ```
-   GitHub Actions will test, build, and attach **`personal-ai.apk`** to **Releases** automatically.
-4. Optional **GitHub Pages**: Go to **Settings → Pages → Source → GitHub Actions** to make the Download Portal live on `https://prashantgupta9258.github.io/Personal-AI/`.
+4. **GitHub Pages Portal:** Go to **Settings → Pages → Build and deployment → Source** and select **GitHub Actions** (not "Deploy from a branch") so `https://prashantgupta9258.github.io/Personal-AI/` updates automatically on every push.
 
 *(Optional signed release build: add `RELEASE_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` in GitHub Repo Secrets.)*
 
