@@ -93,55 +93,44 @@
     }
   });
 
-  // Non-blocking HEAD check on HTTP(S) hosts so users immediately see if a deployment
-  // is missing downloads/personal-ai.apk or mistakenly returning HTML instead of an APK.
+  function fallbackToGitHubRelease(reason) {
+    apkState = "missing";
+    apkFailureReason = reason;
+    document.querySelectorAll("[data-action='download-apk']").forEach(function (el) {
+      if (el.tagName === "A") {
+        el.setAttribute("href", releaseApkUrl);
+        el.setAttribute("target", "_blank");
+        el.setAttribute("rel", "noopener noreferrer");
+        el.removeAttribute("download");
+      }
+    });
+    updateStatusNote(
+      "Direct host APK check failed (" + reason + ") — switched Download button to verified GitHub Release APK.",
+      "is-error"
+    );
+  }
+
+  // Non-blocking HEAD + byte-range PK header check on HTTP(S) hosts so users never
+  // download an HTML error page or truncated file disguised as personal-ai.apk.
   function verifyHostedApk() {
     if (!/^https?:$/i.test(window.location.protocol)) return Promise.resolve();
     return fetch(apkUrl, { method: "HEAD", cache: "no-store" })
       .then(function (res) {
         if (!res.ok) {
-          apkState = "missing";
-          apkFailureReason = "Server returned HTTP " + res.status + " for " + apkFileName + ".";
-          updateStatusNote(
-            "APK file is not available on this deployment yet (" +
-              "HTTP " +
-              res.status +
-              "). Push apk-parts/ to GitHub and redeploy Vercel (or open GitHub Releases).",
-            "is-error"
-          );
-          return;
+          fallbackToGitHubRelease("Server returned HTTP " + res.status);
+          return null;
         }
         const contentType = (res.headers.get("content-type") || "").toLowerCase();
         if (contentType.includes("text/html")) {
-          apkState = "missing";
-          apkFailureReason = "The server returned a webpage instead of the APK file.";
-          updateStatusNote(
-            "Download misconfigured: server returned HTML instead of " +
-              apkFileName +
-              ". Ensure web/downloads/" +
-              apkFileName +
-              " is deployed.",
-            "is-error"
-          );
-          return;
+          fallbackToGitHubRelease("Server returned HTML instead of APK");
+          return null;
         }
         const contentLength = parseInt(res.headers.get("content-length") || "0", 10);
         const minExpectedBytes = cfg.expectedMinBytes || 50 * 1024 * 1024;
         if (contentLength > 0 && contentLength < minExpectedBytes) {
-          apkState = "missing";
-          apkFailureReason = "The hosted APK file looks incomplete (" + formatMb(contentLength) + " — expected ~61 MB).";
-          updateStatusNote(
-            "Hosted APK looks incomplete (" +
-              formatMb(contentLength) +
-              "). Re-upload web/downloads/" +
-              apkFileName +
-              " and redeploy.",
-            "is-error"
-          );
-          return;
+          fallbackToGitHubRelease("Incomplete APK (" + formatMb(contentLength) + ")");
+          return null;
         }
-        apkState = "ok";
-        apkFailureReason = "";
         if (contentLength > 0) {
           detectedSizeLabel = formatMb(contentLength);
           const sectionBtn = document.getElementById("sectionDownloadLink");
@@ -155,6 +144,27 @@
               (cfg.minAndroid || "Android 7.0+");
           }
         }
+        return fetch(apkUrl, {
+          method: "GET",
+          headers: { Range: "bytes=0-3" },
+          cache: "no-store",
+        });
+      })
+      .then(function (rangeRes) {
+        if (!rangeRes) return;
+        if (!rangeRes.ok && rangeRes.status !== 206) {
+          fallbackToGitHubRelease("Header probe returned HTTP " + rangeRes.status);
+          return;
+        }
+        return rangeRes.arrayBuffer().then(function (buf) {
+          const bytes = new Uint8Array(buf);
+          if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+            fallbackToGitHubRelease("Hosted file is not a valid APK/ZIP header");
+            return;
+          }
+          apkState = "ok";
+          apkFailureReason = "";
+        });
       })
       .catch(function () {
         // Ignore network/CORS errors during passive probe so normal <a> downloads still work.

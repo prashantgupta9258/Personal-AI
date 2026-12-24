@@ -10,14 +10,14 @@ plugins {
 
 android {
   namespace = "com.example"
-  compileSdk { version = release(37) { minorApiLevel = 0 } }
+  compileSdk = 36
 
   defaultConfig {
     applicationId = "com.aistudio.personalai.vktqzm"
     minSdk = 24
-    targetSdk = 37
-    versionCode = 7
-    versionName = "1.4.2"
+    targetSdk = 35
+    versionCode = 8
+    versionName = "1.4.3"
 
     if (providers.gradleProperty("mobileAbiOnly").orNull == "true") {
       ndk {
@@ -61,7 +61,6 @@ android {
     debug {
       if (isMobileOptimizedBuild) {
         isMinifyEnabled = true
-        isShrinkResources = true
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       }
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in

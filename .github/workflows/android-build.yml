@@ -72,8 +72,8 @@ jobs:
           - **SHA-256:** \`${APK_SHA}\`
 
           ### Highlights (v${APP_VERSION} · Seetal)
-          - **Android Parse Fix (v1 + v2 + v3 Signed):** Signed with full **v1 (JAR) + v2 + v3 APK Signature Schemes** via Android SDK \`apksigner\` while preserving 16 KB alignment & dual-ARM (\`arm64-v8a\` + \`armeabi-v7a\`) support — fixes *"The system was unable to parse this APK file"* on Xiaomi/MIUI/HyperOS, Vivo, Oppo/Realme, and all Android 7.0+ installers
-          - **APK Size Optimization:** Enabled R8 code & resource shrinking, locale filtering (\`en\`/\`hi\`), and removal of unused libraries & BouncyCastle PQC tables — reducing APK size by ~30% (\`~87 MB\` → \`~61 MB\`)
+          - **Android Parse Fix (v1.4.3):** Built against stable **Android 16 SDK (\`compileSdk 36\`, \`targetSdk 35\`)**, removed duplicate \`<uses-native-library>\` manifest entries, kept clean unshrunk \`resources.arsc\`, and signed with full **v1 (JAR) + v2 + v3 APK Signature Schemes** + 16 KB alignment (\`arm64-v8a\` + \`armeabi-v7a\`) — fixes *"The system was unable to parse this APK file"* across Android 7.0–16 devices & OEM installers
+          - **APK Size Optimization:** Enabled R8 code shrinking, locale filtering (\`en\`/\`hi\`), and removal of unused libraries & BouncyCastle PQC tables — reducing APK size by ~30% (\`~87 MB\` → \`~61 MB\`)
           - **Code Generation Bug Fix:** Fixed false-positive "got stuck repeating itself" rejection on valid multi-method C++/Java/Python OOP programs with repeated divider or I/O boilerplate lines, and salvaged valid code prefixes if a trailing loop occurs
           - **LiteRT-LM 0.21.0 + Gemma 4 E2B Default:** Stable \`.litertlm\` 1.9.0 external weights loading with cache cleanup and CPU/text-only fallbacks across Chat & all 15 AI Tools
           - **Security & Safe Document Parsing:** 100 MB attachment cap, canonical path containment, filename sanitization, ZIP entry-flood guards (\`MAX_ZIP_ENTRIES = 2000\`) on DOCX/XLSX/PPTX, and SHA-256 duplicate document detection
