@@ -7,6 +7,7 @@ data class CodeValidationResult(
   val isClean: Boolean,
   val checksPassed: List<String>,
   val issues: List<String>,
+  val securityWarnings: List<String> = emptyList(),
 )
 
 /**
@@ -96,17 +97,62 @@ object CodeSyntaxValidator {
           passed.add("Basic Java structure check passed.")
         }
       }
-      "javascript", "typescript", "kotlin" -> {
+      "javascript", "typescript", "kotlin", "go", "rust", "php", "dart", "swift" -> {
         if (issues.isEmpty()) passed.add("Basic $lang structure check passed.")
       }
+      "sql" -> {
+        val upper = clean.uppercase(Locale.ROOT)
+        if (Regex("""\bSELECT\b""").containsMatchIn(upper) && !Regex("""\bFROM\b|\bDUAL\b|\bVALUES\b""").containsMatchIn(upper) && !upper.contains("SELECT 1")) {
+          issues.add("SQL SELECT statement may be missing a FROM clause.")
+        } else {
+          passed.add("Basic SQL structure check passed.")
+        }
+      }
+      "html" -> {
+        if (Regex("""<script\b""", RegexOption.IGNORE_CASE).containsMatchIn(clean) && !Regex("""</script>""", RegexOption.IGNORE_CASE).containsMatchIn(clean)) {
+          issues.add("Unclosed `<script>` tag detected in HTML.")
+        } else {
+          passed.add("Basic HTML structure check passed.")
+        }
+      }
     }
+
+    // 4. Read-only security pattern scan (never executes code)
+    val securityWarnings = scanSecurityWarnings(clean, lang)
 
     return CodeValidationResult(
       language = lang,
       isClean = issues.isEmpty(),
       checksPassed = passed,
       issues = issues,
+      securityWarnings = securityWarnings,
     )
+  }
+
+  private fun scanSecurityWarnings(code: String, lang: String): List<String> {
+    val warnings = mutableListOf<String>()
+    if (Regex("""\brm\s+-[a-zA-Z]*r[a-zA-Z]*f?\s+(/|\*|\$|\.)""").containsMatchIn(code)) {
+      warnings.add("Contains a destructive recursive file-deletion command (`rm -rf`). Review carefully before running.")
+    }
+    if (Regex("""\b(os\.system|subprocess\.(?:Popen|run|call))\s*\([^)]*shell\s*=\s*True|\bos\.system\s*\(""", RegexOption.IGNORE_CASE).containsMatchIn(code)) {
+      warnings.add("Uses shell command execution (`os.system` / `shell=True`), which risks command injection with untrusted input.")
+    }
+    if (Regex("""(?<![\w.])(?:eval|exec)\s*\(""").containsMatchIn(code) && lang in setOf("python", "javascript", "typescript", "php", "generic")) {
+      warnings.add("Uses dynamic code execution (`eval`/`exec`); avoid passing untrusted input.")
+    }
+    if (Regex("""\bRuntime\.getRuntime\(\)\.exec\s*\(""").containsMatchIn(code)) {
+      warnings.add("Uses `Runtime.exec`; validate inputs carefully to avoid command injection.")
+    }
+    if (Regex("""\bDROP\s+(?:TABLE|DATABASE)\b""", RegexOption.IGNORE_CASE).containsMatchIn(code)) {
+      warnings.add("Contains destructive SQL (`DROP TABLE/DATABASE`). Confirm target database before executing.")
+    }
+    if (Regex("""\bDELETE\s+FROM\s+\w+\s*(?:;|$)""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)).containsMatchIn(code)) {
+      warnings.add("Contains SQL `DELETE FROM` without a `WHERE` clause (deletes all rows).")
+    }
+    if (Regex("""\b(?:innerHTML\s*=|dangerouslySetInnerHTML)\b""").containsMatchIn(code)) {
+      warnings.add("Direct HTML injection pattern detected (`innerHTML`/`dangerouslySetInnerHTML`); sanitize untrusted content to prevent XSS.")
+    }
+    return warnings
   }
 
   private fun normalizeLanguage(hint: String, code: String): String {
@@ -119,9 +165,21 @@ object CodeSyntaxValidator {
       h in setOf("js", "javascript", "node") -> "javascript"
       h in setOf("ts", "typescript") -> "typescript"
       h in setOf("kt", "kotlin") -> "kotlin"
+      h in setOf("go", "golang") -> "go"
+      h in setOf("rs", "rust") -> "rust"
+      h in setOf("sql", "sqlite", "postgres", "mysql") -> "sql"
+      h in setOf("html", "htm") -> "html"
+      h in setOf("php") -> "php"
+      h in setOf("dart", "flutter") -> "dart"
+      h in setOf("swift") -> "swift"
       code.contains("#include <stdio.h>") -> "c"
       code.contains("#include <iostream>") -> "cpp"
       code.contains("public static void main") -> "java"
+      Regex("""^\s*package\s+main\b""", RegexOption.MULTILINE).containsMatchIn(code) -> "go"
+      Regex("""^\s*fn\s+main\s*\(""", RegexOption.MULTILINE).containsMatchIn(code) -> "rust"
+      Regex("""^\s*(?:SELECT|INSERT|UPDATE|DELETE|CREATE\s+TABLE|DROP\s+TABLE)\b""", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE)).containsMatchIn(code) -> "sql"
+      Regex("""^\s*<!DOCTYPE\s+html>|^\s*<html\b""", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE)).containsMatchIn(code) -> "html"
+      code.contains("<?php") -> "php"
       Regex("""^\s*def\s+\w+\s*\(""", RegexOption.MULTILINE).containsMatchIn(code) -> "python"
       code.contains("fun main(") -> "kotlin"
       else -> h.ifBlank { "generic" }

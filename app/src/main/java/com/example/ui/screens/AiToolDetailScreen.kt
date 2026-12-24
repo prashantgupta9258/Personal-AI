@@ -423,12 +423,26 @@ fun AiToolDetailScreen(
           color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
           modifier = Modifier.fillMaxWidth(),
         ) {
-          Text(
-            text = generationError.orEmpty(),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onErrorContainer,
-            modifier = Modifier.padding(12.dp),
-          )
+          Row(
+            modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              text = generationError.orEmpty(),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onErrorContainer,
+              modifier = Modifier.weight(1f),
+            )
+            TextButton(
+              onClick = onOpenModels,
+              modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("tool_error_open_models_button"),
+            ) {
+              Text("Models")
+            }
+          }
         }
       }
 

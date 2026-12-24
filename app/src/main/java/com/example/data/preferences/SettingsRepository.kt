@@ -46,7 +46,9 @@ class SettingsRepository(private val context: Context) {
     AppSettings(
       themeMode = runCatching { ThemeMode.valueOf(themeName) }.getOrDefault(ThemeMode.LIGHT),
       language = prefs[Keys.LANGUAGE] ?: "English",
-      defaultModelId = prefs[Keys.DEFAULT_MODEL_ID] ?: com.example.data.ai.LocalEngineRegistry.DEFAULT_MODEL_ID,
+      defaultModelId = com.example.data.ai.LocalEngineRegistry.findById(
+        prefs[Keys.DEFAULT_MODEL_ID] ?: com.example.data.ai.LocalEngineRegistry.DEFAULT_MODEL_ID
+      ).id,
       preferOfflineMode = prefs[Keys.PREFER_OFFLINE] ?: true,
       autoCacheAssets = prefs[Keys.AUTO_CACHE_ASSETS] ?: true,
       saveChatHistory = prefs[Keys.SAVE_CHAT_HISTORY] ?: true,

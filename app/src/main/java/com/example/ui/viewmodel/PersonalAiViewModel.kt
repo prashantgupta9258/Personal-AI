@@ -705,11 +705,28 @@ class PersonalAiViewModel(
               )
             },
           ).onSuccess { bundle ->
-            storage.saveDocumentWithChunks(bundle.document, bundle.chunks)
-            _pendingAttachments.value = _pendingAttachments.value + bundle.attachment
-            successCount++
-            if (bundle.document.errorMessage.isNotBlank()) {
-              warningMessage = "${bundle.document.fileName}: ${bundle.document.errorMessage}"
+            val existingMatch = findExistingDuplicate(bundle.document.uriString)
+            if (existingMatch != null) {
+              val reusedAttachment = com.example.domain.model.Attachment(
+                id = existingMatch.attachmentId.ifBlank { bundle.attachment.id },
+                name = existingMatch.fileName,
+                uriString = existingMatch.uriString,
+                mimeType = existingMatch.mimeType,
+                type = com.example.domain.model.AttachmentType.DOCUMENT,
+                sizeBytes = existingMatch.sizeBytes,
+              )
+              if (_pendingAttachments.value.none { it.uriString == reusedAttachment.uriString }) {
+                _pendingAttachments.value = _pendingAttachments.value + reusedAttachment
+              }
+              successCount++
+              warningMessage = "Already indexed: \"${existingMatch.fileName}\" (reused existing copy)."
+            } else {
+              storage.saveDocumentWithChunks(bundle.document, bundle.chunks)
+              _pendingAttachments.value = _pendingAttachments.value + bundle.attachment
+              successCount++
+              if (bundle.document.errorMessage.isNotBlank()) {
+                warningMessage = "${bundle.document.fileName}: ${bundle.document.errorMessage}"
+              }
             }
           }.onFailure { err ->
             if (err is kotlinx.coroutines.CancellationException) throw err
@@ -720,7 +737,7 @@ class PersonalAiViewModel(
         when {
           successCount > 0 && warningMessage != null -> _snackbarEvents.emit("Added $successCount doc(s). $warningMessage")
           successCount > 0 -> _snackbarEvents.emit("Indexed $successCount document${if (successCount == 1) "" else "s"} offline.")
-          warningMessage != null -> _snackbarEvents.emit(warningMessage!!)
+          warningMessage != null -> _snackbarEvents.emit(warningMessage)
         }
       } catch (_: kotlinx.coroutines.CancellationException) {
         _snackbarEvents.emit("Document processing cancelled.")
@@ -735,6 +752,27 @@ class PersonalAiViewModel(
     documentProcessingJob = null
     _documentProcessingProgress.value = null
   }
+
+  /**
+   * Checks off the main thread whether an imported file matches an already-indexed document
+   * by size + SHA-256 digest. If matched, deletes the redundant copy and returns the existing record.
+   */
+  private suspend fun findExistingDuplicate(newUriString: String): DocumentRecord? =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+      val snapshot = documentLibraryItems.value
+      if (snapshot.isEmpty()) return@withContext null
+      val newFile = DocumentProcessor.resolveFile(newUriString) ?: return@withContext null
+      val existingDocs = snapshot.mapNotNull { item ->
+        val f = DocumentProcessor.resolveFile(item.document.uriString)
+        if (f != null) item.document.id to f else null
+      }
+      val duplicateId = DocumentProcessor.findDuplicateByHash(newFile, existingDocs)
+        ?: return@withContext null
+      val match = snapshot.firstOrNull { it.document.id == duplicateId }?.document
+        ?: return@withContext null
+      runCatching { newFile.delete() }
+      match
+    }
 
   fun updateDocumentSearch(query: String) {
     _documentSearchQuery.value = query
@@ -1057,7 +1095,7 @@ class PersonalAiViewModel(
     val starter = LocalEngineRegistry.findById(LocalEngineRegistry.DEFAULT_MODEL_ID)
     val caps = DeviceCapabilityChecker.inspect(getApplication())
     _deviceCapabilities.value = caps
-    val requiredSpace = starter.expectedSizeBytes + 128L * 1024L * 1024L
+    val requiredSpace = starter.expectedSizeBytes + 256L * 1024L * 1024L
     if (caps.availableStorageBytes < requiredSpace) return
 
     downloadManager.startOrResumeDownload(
@@ -1326,8 +1364,8 @@ class PersonalAiViewModel(
       val hasImages = imageFilePaths.isNotEmpty()
       val hasAnyDocs = history.any { it.attachments.any { att -> att.type == AttachmentType.DOCUMENT } }
 
-      // Extract & validate offline OCR text for attached images so text-only models (e.g., Qwen3 0.6B)
-      // actually READ the question instead of hallucinating blindly on an empty image prompt!
+      // Extract & validate offline OCR text for attached images as supplemental grounding
+      // (and primary text when a non-vision model is loaded).
       val ocrExtractedParts = mutableListOf<String>()
       val ocrWarnings = mutableListOf<String>()
       if (hasImages) {
@@ -1353,7 +1391,7 @@ class PersonalAiViewModel(
                 }
                 if (ocr.requiresVisionModelForFullUnderstanding && !aiEngine.getModelStatus().loadedSupportsVision) {
                   ocrWarnings.add(
-                    "This image looks like a diagram/chart or has very little readable text. Qwen2.5 1.5B Instruct is text-only and cannot interpret arrows, shapes, or layout directly from pixels."
+                    "This image looks like a diagram/chart or has very little readable text. Load Gemma 4 E2B Instruct or Gemma 4 E4B Instruct in AI Models for direct visual understanding."
                   )
                 }
               }
@@ -2212,11 +2250,18 @@ class PersonalAiViewModel(
               )
             },
           ).onSuccess { bundle ->
-            storage.saveDocumentWithChunks(bundle.document, bundle.chunks)
-            addedIds.add(bundle.document.id)
-            successCount++
-            if (bundle.document.errorMessage.isNotBlank()) {
-              warningMessage = "${bundle.document.fileName}: ${bundle.document.errorMessage}"
+            val existingMatch = findExistingDuplicate(bundle.document.uriString)
+            if (existingMatch != null) {
+              addedIds.add(existingMatch.id)
+              successCount++
+              warningMessage = "Already in library: \"${existingMatch.fileName}\" (reused existing copy)."
+            } else {
+              storage.saveDocumentWithChunks(bundle.document, bundle.chunks)
+              addedIds.add(bundle.document.id)
+              successCount++
+              if (bundle.document.errorMessage.isNotBlank()) {
+                warningMessage = "${bundle.document.fileName}: ${bundle.document.errorMessage}"
+              }
             }
           }.onFailure { err ->
             if (err is kotlinx.coroutines.CancellationException) throw err
@@ -2231,7 +2276,7 @@ class PersonalAiViewModel(
         when {
           successCount > 0 && warningMessage != null -> _snackbarEvents.emit("Ready: $successCount doc(s) added. $warningMessage")
           successCount > 0 -> _snackbarEvents.emit("Document ready for email writing ($successCount added).")
-          warningMessage != null -> _snackbarEvents.emit(warningMessage!!)
+          warningMessage != null -> _snackbarEvents.emit(warningMessage)
         }
       } catch (_: kotlinx.coroutines.CancellationException) {
         _snackbarEvents.emit("Document reading cancelled.")
@@ -3044,6 +3089,7 @@ class PersonalAiViewModel(
           },
           contextLength = s.contextLength,
           preferGpu = s.preferGpuBackend,
+          forceFreshSession = true,
         )
 
         val buffer = StringBuilder()

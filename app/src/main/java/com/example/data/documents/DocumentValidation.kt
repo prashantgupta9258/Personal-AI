@@ -15,9 +15,11 @@ object DocumentValidation {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     "text/plain",
+    "text/markdown",
     "text/csv",
     "text/comma-separated-values",
     "application/csv",
+    "text/tab-separated-values",
   )
 
   private val EXTENSION_TO_FORMAT = mapOf(

@@ -10,6 +10,7 @@ data class ResolvedFollowUp(
   val activeTopic: String = "",
   val inheritedSubject: QuestionSubject? = null,
   val contextCue: String = "",
+  val inheritedLanguage: ResponseLanguage? = null,
 )
 
 /**
@@ -18,14 +19,20 @@ data class ResolvedFollowUp(
  * Understands natural elliptical follow-ups such as:
  * - User: "What is a variable in C?" -> "Give me an example."
  * - User: "Explain recursion." -> "Now in Python." / "Simpler please."
+ * - User: "What is solar energy?" -> "What about its advantages?"
  * - User: "Solve 3x + 7 = 22" -> "Explain step 2."
  *
- * Preserves the active topic & subject from earlier turns and instructs the model
- * to answer ONLY the new request without repeating earlier explanations unnecessarily.
+ * Preserves the active topic, subject, and reply language from earlier turns and instructs
+ * the model to answer ONLY the new request without repeating earlier explanations unnecessarily.
  */
 object ContextResolver {
 
   private val WORD_REGEX = Regex("""[\p{L}\p{N}_+#]+""")
+  private val DEVANAGARI_REGEX = Regex("""[\u0900-\u097F]""")
+  private val HINGLISH_HINT_REGEX = Regex(
+    """\b(kya|hai|hain|kaise|batao|btao|samjhao|iske|iska|iski|fayda|fayde|nuksan|nahi|nhi|mera|meri|mere|karo|matlab|kaun|acha|achha|kyu|kyun)\b""",
+    RegexOption.IGNORE_CASE,
+  )
 
   private val FOLLOW_UP_PHRASES = listOf(
     "give me an example", "give an example", "show me an example", "show an example",
@@ -42,12 +49,16 @@ object ContextResolver {
     "fix it", "fix this", "debug it", "debug this", "edit it", "modify it",
     "update it", "improve it", "repeat that", "above", "previous", "earlier",
     "same thing", "that one", "this one", "those ", "these ", "its uses",
-    "its syntax", "its formula", "its advantage", "its disadvantage",
+    "its syntax", "its formula", "its advantage", "its disadvantage", "its pros", "its cons",
+    "advantages", "disadvantages", "benefits", "drawbacks", "limitations",
+    "difference between them", "which one is better", "which one is faster",
     "step 1", "step 2", "step 3", "second step", "first step", "last step",
     "in hindi", "in english", "in hinglish", "short me", "easy me", "detail me",
     "hindi me", "english me", "hinglish me", "isko", "iske", "isse", "usse",
     "uska", "uski", "is wale", "upar", "pichla", "dobara", "aur batao",
     "aur chhota", "aur bada", "short kar", "change kar", "iska example",
+    "iske fayde", "iske nuksan", "fayda", "nuksan", "kya fayda",
+    "iska matlab", "uska formula", "kaun sa best", "kaun sa acha",
     "ek example", "example do", "example dikhao", "aur ek", "phir se",
   )
 
@@ -58,6 +69,8 @@ object ContextResolver {
     "code", "syntax", "uses", "pros", "cons", "please", "plz", "pls", "simply",
     "simple", "briefly", "short", "detail", "details", "it", "this", "that",
     "one", "me", "give", "show", "in", "batao", "dikhao", "karo", "do", "ek",
+    "advantages", "disadvantages", "benefits", "drawbacks", "limitations",
+    "fayda", "fayde", "nuksan", "its", "their", "them", "about", "what",
   )
 
   private val LEADING_CONTINUATION_REGEX = Regex(
@@ -127,10 +140,19 @@ object ContextResolver {
     } else null
 
     val inheritedSubject = prevAnalysis?.first?.takeIf { it != QuestionSubject.GENERAL_CHAT }
-    val cue = if (prevText.isNotBlank()) {
-      "Context from previous question: \"${prevText.take(160)}\". Answer ONLY what the user asks now without repeating the full previous explanation."
-    } else {
-      "Answer ONLY what the user asks now using the earlier chat context without repeating earlier explanations."
+    val inheritedLanguage = when {
+      prevText.isBlank() -> null
+      DEVANAGARI_REGEX.containsMatchIn(prevText) -> ResponseLanguage.HINDI_DEVANAGARI
+      HINGLISH_HINT_REGEX.containsMatchIn(prevText) -> ResponseLanguage.HINGLISH
+      else -> ResponseLanguage.ENGLISH
+    }
+    val cue = when {
+      activeTopic.isNotBlank() && prevText.isNotBlank() ->
+        "Resolved topic from earlier turn: \"$activeTopic\" (previous question: \"${prevText.take(140)}\"). Answer ONLY what the user asks now without repeating the full previous explanation."
+      prevText.isNotBlank() ->
+        "Context from previous question: \"${prevText.take(160)}\". Answer ONLY what the user asks now without repeating the full previous explanation."
+      else ->
+        "Answer ONLY what the user asks now using the earlier chat context without repeating earlier explanations."
     }
 
     return ResolvedFollowUp(
@@ -139,6 +161,7 @@ object ContextResolver {
       activeTopic = activeTopic,
       inheritedSubject = inheritedSubject,
       contextCue = cue,
+      inheritedLanguage = inheritedLanguage,
     )
   }
 

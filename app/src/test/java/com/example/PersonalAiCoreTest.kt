@@ -171,19 +171,20 @@ class PersonalAiCoreTest {
       androidSdkInt = 34,
       gpuHintAvailable = true,
     )
-    val defaultModel = LocalEngineRegistry.findById("qwen2.5-1.5b-it")
-    val check = DeviceCapabilityChecker.evaluateModel(defaultModel, lowRamDevice, isAlreadyDownloaded = false)
+    val e4bModel = LocalEngineRegistry.findById("gemma-4-e4b-it")
+    val check = DeviceCapabilityChecker.evaluateModel(e4bModel, lowRamDevice, isAlreadyDownloaded = false)
     assertEquals(CompatibilityLevel.UNSUITABLE, check.level)
-    assertEquals("qwen2.5-1.5b-it", check.recommendedModelId)
+    assertEquals("gemma-4-e2b-it", check.recommendedModelId)
   }
 
   @Test
   fun modelCatalog_usesVerifiedHuggingFaceLitertLmUrls() {
-    assertEquals(1, LocalEngineRegistry.catalog.size)
-    assertEquals("qwen2.5-1.5b-it", LocalEngineRegistry.DEFAULT_MODEL_ID)
-    assertEquals("qwen2.5-1.5b-it", com.example.domain.model.AppSettings().defaultModelId)
-    assertEquals("qwen2.5-1.5b-it", LocalEngineRegistry.findById("non-existent-id").id)
-    assertEquals("qwen2.5-1.5b-it", LocalEngineRegistry.findById("qwen3-0.6b-nothink-int4").id)
+    assertEquals(2, LocalEngineRegistry.catalog.size)
+    assertEquals("gemma-4-e2b-it", LocalEngineRegistry.DEFAULT_MODEL_ID)
+    assertEquals("gemma-4-e2b-it", com.example.domain.model.AppSettings().defaultModelId)
+    assertEquals("gemma-4-e2b-it", LocalEngineRegistry.findById("non-existent-id").id)
+    assertEquals("gemma-4-e2b-it", LocalEngineRegistry.findById("qwen2.5-1.5b-it").id)
+    assertEquals("gemma-4-e4b-it", LocalEngineRegistry.findById("gemma-4-e4b-it").id)
     LocalEngineRegistry.catalog.forEach { model ->
       assertTrue(model.downloadUrl.startsWith("https://huggingface.co/litert-community/"))
       assertTrue(model.downloadUrl.contains("/resolve/main/"))
@@ -381,14 +382,17 @@ class PersonalAiCoreTest {
 
   @Test
   fun part4_catalogAccuratelyDistinguishesTextOnlyAndVisionModels() {
-    assertEquals(1, LocalEngineRegistry.catalog.size)
-    val qwen = LocalEngineRegistry.findById("qwen2.5-1.5b-it")
-    assertEquals("qwen2.5-1.5b-it", qwen.id)
-    assertTrue("qwen2.5-1.5b-it must be marked text-only", !qwen.supportsVision)
+    assertEquals(2, LocalEngineRegistry.catalog.size)
+    val e2b = LocalEngineRegistry.findById("gemma-4-e2b-it")
+    val e4b = LocalEngineRegistry.findById("gemma-4-e4b-it")
+    assertEquals("gemma-4-e2b-it", e2b.id)
+    assertEquals("gemma-4-e4b-it", e4b.id)
+    assertTrue("gemma-4-e2b-it must support vision", e2b.supportsVision)
+    assertTrue("gemma-4-e4b-it must support vision", e4b.supportsVision)
 
-    val lowRamDevice = DeviceCapabilities(
-      totalRamBytes = 4L * 1024L * 1024L * 1024L,
-      availableRamBytes = 2L * 1024L * 1024L * 1024L,
+    val midRamDevice = DeviceCapabilities(
+      totalRamBytes = 6L * 1024L * 1024L * 1024L,
+      availableRamBytes = 3L * 1024L * 1024L * 1024L,
       totalStorageBytes = 64L * 1024L * 1024L * 1024L,
       availableStorageBytes = 10L * 1024L * 1024L * 1024L,
       supportedAbis = listOf("arm64-v8a"),
@@ -396,8 +400,9 @@ class PersonalAiCoreTest {
       androidSdkInt = 34,
       gpuHintAvailable = true,
     )
-    val compat = DeviceCapabilityChecker.evaluateModel(qwen, lowRamDevice, isAlreadyDownloaded = false)
-    assertEquals(CompatibilityLevel.UNSUITABLE, compat.level)
+    val e4bCompat = DeviceCapabilityChecker.evaluateModel(e4b, midRamDevice, isAlreadyDownloaded = false)
+    assertEquals(CompatibilityLevel.UNSUITABLE, e4bCompat.level)
+    assertEquals("gemma-4-e2b-it", e4bCompat.recommendedModelId)
   }
 
   @Test

@@ -42,11 +42,16 @@ class PptxDocumentParser : DocumentParser {
 
       try {
         ZipInputStream(FileInputStream(file).buffered()).use { zip ->
+          var entryCount = 0
           var entry = zip.nextEntry
           while (entry != null) {
             currentCoroutineContext().ensureActive()
+            entryCount++
+            if (entryCount > MAX_ZIP_ENTRIES) {
+              throw DocumentParseException.FileTooLarge("PPTX archive contains too many entries to parse safely.")
+            }
             val name = entry.name.replace('\\', '/')
-            if (name.contains("..")) {
+            if (name.contains("..") || name.startsWith('/')) {
               throw DocumentParseException.CorruptedFile("Invalid archive entry detected in PPTX.")
             }
 
@@ -338,6 +343,7 @@ class PptxDocumentParser : DocumentParser {
   }
 
   companion object {
+    private const val MAX_ZIP_ENTRIES = 2_000
     private const val MAX_ENTRY_BYTES = 16L * 1024L * 1024L
     private const val MAX_TOTAL_READ_BYTES = 32L * 1024L * 1024L
   }

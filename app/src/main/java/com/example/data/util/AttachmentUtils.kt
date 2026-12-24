@@ -13,11 +13,24 @@ import java.util.UUID
 
 object AttachmentUtils {
   private const val ATTACHMENTS_DIR = "attachments"
+  const val MAX_ATTACHMENT_BYTES: Long = 100L * 1024L * 1024L
+  private const val MAX_SAFE_NAME_LENGTH = 80
 
   private fun getAttachmentsDir(context: Context): File {
     val dir = File(context.filesDir, ATTACHMENTS_DIR)
     if (!dir.exists()) dir.mkdirs()
     return dir
+  }
+
+  internal fun sanitizeDisplayName(rawName: String, fallback: String): String {
+    val cleaned = rawName
+      .substringAfterLast('/')
+      .substringAfterLast('\\')
+      .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+      .trimStart('.', '_')
+      .take(MAX_SAFE_NAME_LENGTH)
+      .trimEnd('.', '_')
+    return cleaned.ifBlank { fallback }
   }
 
   /**
@@ -30,6 +43,7 @@ object AttachmentUtils {
     type: AttachmentType,
     stripMetadataHint: Boolean = true,
   ): Result<Attachment> = withContext(Dispatchers.IO) {
+    var copiedFile: File? = null
     runCatching {
       val resolver = context.contentResolver
       val rawMime = resolver.getType(sourceUri) ?: when (type) {
@@ -37,8 +51,9 @@ object AttachmentUtils {
         AttachmentType.DOCUMENT -> "application/octet-stream"
       }
 
-      var displayName = if (type == AttachmentType.IMAGE) "image_${System.currentTimeMillis()}.jpg"
+      val fallbackName = if (type == AttachmentType.IMAGE) "image_${System.currentTimeMillis()}.jpg"
       else "document_${System.currentTimeMillis()}"
+      var displayName = fallbackName
       var reportedSize = 0L
 
       resolver.query(sourceUri, null, null, null, null)?.use { cursor ->
@@ -54,15 +69,35 @@ object AttachmentUtils {
         }
       }
 
-      val safeFileName = "${UUID.randomUUID().toString().take(8)}_${displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_")}"
-      val targetFile = File(getAttachmentsDir(context), safeFileName)
+      if (reportedSize > MAX_ATTACHMENT_BYTES) {
+        error("Selected file exceeds the 100 MB on-device safety limit.")
+      }
+
+      val baseDir = getAttachmentsDir(context)
+      val safeSuffix = sanitizeDisplayName(displayName, fallbackName)
+      val safeFileName = "${UUID.randomUUID().toString().take(8)}_$safeSuffix"
+      val targetFile = File(baseDir, safeFileName)
+      if (!targetFile.canonicalPath.startsWith(baseDir.canonicalPath + File.separator)) {
+        error("Invalid attachment path.")
+      }
+      copiedFile = targetFile
 
       val input = resolver.openInputStream(sourceUri)
         ?: error("Unable to open selected file stream.")
 
+      var totalWritten = 0L
       input.use { inStream ->
         FileOutputStream(targetFile).use { outStream ->
-          inStream.copyTo(outStream)
+          val buffer = ByteArray(16_384)
+          while (true) {
+            val read = inStream.read(buffer)
+            if (read <= 0) break
+            totalWritten += read
+            if (totalWritten > MAX_ATTACHMENT_BYTES) {
+              error("Selected file exceeds the 100 MB on-device safety limit.")
+            }
+            outStream.write(buffer, 0, read)
+          }
         }
       }
 
@@ -79,6 +114,8 @@ object AttachmentUtils {
         type = type,
         sizeBytes = if (targetFile.length() > 0L) targetFile.length() else reportedSize,
       )
+    }.onFailure {
+      runCatching { copiedFile?.delete() }
     }
   }
 

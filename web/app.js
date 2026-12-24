@@ -59,7 +59,7 @@
       " · 64-bit ARM · " +
       (cfg.minRam || "5 GB min · 6 GB+ recommended RAM") +
       " · " +
-      (cfg.apkSizeLabel || "~66 MB APK (+1.5 GB model)");
+      (cfg.apkSizeLabel || "~68 MB APK (+2.3 GB model)");
   }
 
   const statusNote = document.getElementById("downloadStatusNote");
@@ -121,7 +121,7 @@
         const minExpectedBytes = cfg.expectedMinBytes || 50 * 1024 * 1024;
         if (contentLength > 0 && contentLength < minExpectedBytes) {
           apkState = "missing";
-          apkFailureReason = "The hosted APK file looks incomplete (" + formatMb(contentLength) + " — expected ~66 MB).";
+          apkFailureReason = "The hosted APK file looks incomplete (" + formatMb(contentLength) + " — expected ~68 MB).";
           updateStatusNote(
             "Hosted APK looks incomplete (" +
               formatMb(contentLength) +
@@ -143,7 +143,7 @@
           if (drawerMeta) {
             drawerMeta.textContent =
               detectedSizeLabel +
-              " APK (Phone & Tablet arm64-v8a) · +1.5 GB Qwen2.5 1.5B Instruct · " +
+              " APK (Phone & Tablet arm64-v8a) · +2.3 GB Gemma 4 E2B Instruct · " +
               (cfg.minAndroid || "Android 7.0+");
           }
         }
@@ -186,7 +186,7 @@
   function showDownloadModal(mode) {
     setDrawerOpen(false);
     if (!modal || !modalDirectLink) return;
-    const sizeText = detectedSizeLabel || "~66 MB";
+    const sizeText = detectedSizeLabel || "~68 MB";
 
     if (mode === "missing") {
       if (modalTitle) modalTitle.textContent = "APK not found on this host";

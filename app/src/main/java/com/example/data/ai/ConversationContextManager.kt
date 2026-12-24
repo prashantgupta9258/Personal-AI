@@ -25,7 +25,7 @@ object ConversationContextManager {
   private const val MIN_PROMPT_BUDGET = 256
 
   private val FACT_SIGNAL_REGEX = Regex(
-    """\b(my name is|i am|i'm|mera naam|main|we have|use|given|assume|language|in c|in python|in java|budget|deadline|target|prefer|always|never)\b|=""",
+    """\b(my name is|i am|i'm|mera naam|meri age|mera target|main|we have|use|given|assume|language|in c|in python|in java|in kotlin|budget|deadline|target|prefer|always|never|remember|don't forget|yaad rakhna|hamesha|kabhi nahi)\b|=|\.(?:pdf|docx|xlsx|pptx|csv|txt)\b|\b\d+(?:\.\d+)?\s*(?:gb|mb|kg|g|km|m|cm|ms|sec|min|hr|hrs|hours|days|rs|inr|usd|%)\b""",
     RegexOption.IGNORE_CASE,
   )
 

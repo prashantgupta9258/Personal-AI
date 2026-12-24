@@ -44,12 +44,17 @@ class DocxDocumentParser : DocumentParser {
 
       try {
         ZipInputStream(FileInputStream(file).buffered()).use { zip ->
+          var entryCount = 0
           var entry = zip.nextEntry
           while (entry != null) {
             currentCoroutineContext().ensureActive()
+            entryCount++
+            if (entryCount > MAX_ZIP_ENTRIES) {
+              throw DocumentParseException.FileTooLarge("DOCX archive contains too many entries to parse safely.")
+            }
             val name = entry.name.replace('\\', '/')
-            // Path traversal guard
-            if (name.contains("..")) {
+            // Path traversal guard (relative traversal or absolute path)
+            if (name.contains("..") || name.startsWith('/')) {
               throw DocumentParseException.CorruptedFile("Invalid archive entry detected in DOCX.")
             }
 
@@ -329,6 +334,7 @@ class DocxDocumentParser : DocumentParser {
   }
 
   companion object {
+    private const val MAX_ZIP_ENTRIES = 2_000
     private const val MAX_XML_ENTRY_BYTES = 24L * 1024L * 1024L
     private const val MAX_TOTAL_READ_BYTES = 32L * 1024L * 1024L
     private const val MAX_CHARS_PER_SECTION = 2400

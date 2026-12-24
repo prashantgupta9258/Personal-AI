@@ -47,11 +47,16 @@ class XlsxDocumentParser : DocumentParser {
 
       try {
         ZipInputStream(FileInputStream(file).buffered()).use { zip ->
+          var entryCount = 0
           var entry = zip.nextEntry
           while (entry != null) {
             currentCoroutineContext().ensureActive()
+            entryCount++
+            if (entryCount > MAX_ZIP_ENTRIES) {
+              throw DocumentParseException.FileTooLarge("XLSX archive contains too many entries to parse safely.")
+            }
             val name = entry.name.replace('\\', '/')
-            if (name.contains("..")) {
+            if (name.contains("..") || name.startsWith('/')) {
               throw DocumentParseException.CorruptedFile("Invalid archive entry detected in XLSX.")
             }
 
@@ -486,6 +491,7 @@ class XlsxDocumentParser : DocumentParser {
   }
 
   companion object {
+    private const val MAX_ZIP_ENTRIES = 2_000
     private const val MAX_ENTRY_BYTES = 24L * 1024L * 1024L
     private const val MAX_TOTAL_READ_BYTES = 40L * 1024L * 1024L
     private const val MAX_COLUMNS = 64

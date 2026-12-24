@@ -170,7 +170,7 @@ fun ImageLibraryScreen(
               text = if (hasVisionModelLoaded) {
                 "Offline Vision + OCR ready. Tap any image to analyze or extract text."
               } else {
-                "Offline OCR ready — extracts printed text, equations, and tables for Qwen2.5 1.5B Instruct."
+                "Offline OCR ready — load Gemma 4 E2B or E4B Instruct in AI Models for direct Vision + Text analysis."
               },
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,

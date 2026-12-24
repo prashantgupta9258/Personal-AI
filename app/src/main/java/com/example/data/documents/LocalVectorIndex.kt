@@ -62,6 +62,11 @@ object LocalVectorIndex {
     "c_revenue" to setOf("revenue", "sales", "profit", "loss", "margin", "turnover", "growth", "quarter", "annual", "monthly", "munafa"),
     "c_security" to setOf("security", "privacy", "password", "encrypt", "encryption", "permission", "permissions", "data", "safe", "safety", "suraksha"),
     "c_table" to setOf("table", "row", "rows", "column", "columns", "sheet", "data", "dataset", "record", "records", "list", "chart"),
+    "c_education" to setOf("exam", "syllabus", "course", "college", "school", "university", "semester", "chapter", "topic", "study", "homework", "pariksha", "padhai"),
+    "c_health" to setOf("health", "medical", "symptom", "symptoms", "medicine", "doctor", "report", "blood", "test", "diagnosis", "dose", "dawai", "sehat"),
+    "c_location" to setOf("location", "city", "country", "state", "region", "office", "branch", "venue", "place", "headquarters", "jagah", "shahar"),
+    "c_person" to setOf("name", "person", "candidate", "employee", "student", "client", "customer", "manager", "team", "director", "naam", "vyakti"),
+    "c_tech" to setOf("software", "hardware", "model", "server", "database", "api", "network", "system", "code", "app", "android", "device", "memory"),
   )
 
   private val TERM_TO_CONCEPTS: Map<String, List<String>> by lazy {
@@ -135,8 +140,8 @@ object LocalVectorIndex {
         if (padded.length < n) continue
         for (i in 0..padded.length - n) {
           val h = padded.substring(i, i + n).hashCode()
+          if (h !in counts && counts.size >= maxGrams) break@outer
           counts[h] = (counts[h] ?: 0) + 1
-          if (counts.size >= maxGrams && h !in counts) break@outer
         }
       }
     }

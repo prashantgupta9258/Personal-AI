@@ -153,44 +153,72 @@ class LiteRtLmEngine(
 
       val maxTokens = minOf(config.contextLength, model.contextWindowTokens)
       var fellBackToCpu = false
+      var loadedVision = model.supportsVision
 
-      val initOutcome = if (tryGpu) {
-        val gpuResult = runCatching {
-          tryInitEngine(
-            absolutePath = file.absolutePath,
-            backend = Backend.GPU(),
-            visionBackend = if (model.supportsVision) Backend.GPU() else null,
-            maxNumTokens = maxTokens,
-          )
-        }
-        if (gpuResult.isSuccess) {
-          Triple(gpuResult.getOrThrow(), "GPU", if (model.supportsVision) "GPU" else null)
-        } else {
-          fellBackToCpu = true
-          val cpuThreads = optimalCpuThreadCount()
-          runCatching {
+      val initOutcome = run {
+        if (tryGpu) {
+          val gpuResult = runCatching {
             tryInitEngine(
               absolutePath = file.absolutePath,
-              backend = Backend.CPU(threadCount = cpuThreads),
-              visionBackend = if (model.supportsVision) Backend.CPU(threadCount = cpuThreads) else null,
+              backend = Backend.GPU(),
+              visionBackend = if (model.supportsVision) Backend.GPU() else null,
               maxNumTokens = maxTokens,
             )
-          }.getOrElse { cpuErr ->
-            return@withLock failLoad(model, cpuErr)
-          }.let { eng -> Triple(eng, "CPU", if (model.supportsVision) "CPU" else null) }
+          }
+          if (gpuResult.isSuccess) {
+            return@run Triple(gpuResult.getOrThrow(), "GPU", if (model.supportsVision) "GPU" else null)
+          }
+          fellBackToCpu = true
         }
-      } else {
+
         val cpuThreads = optimalCpuThreadCount()
-        runCatching {
+        val cpuResult = runCatching {
           tryInitEngine(
             absolutePath = file.absolutePath,
             backend = Backend.CPU(threadCount = cpuThreads),
             visionBackend = if (model.supportsVision) Backend.CPU(threadCount = cpuThreads) else null,
             maxNumTokens = maxTokens,
           )
-        }.getOrElse { cpuErr ->
-          return@withLock failLoad(model, cpuErr)
-        }.let { eng -> Triple(eng, "CPU", if (model.supportsVision) "CPU" else null) }
+        }
+        if (cpuResult.isSuccess) {
+          return@run Triple(cpuResult.getOrThrow(), "CPU", if (model.supportsVision) "CPU" else null)
+        }
+
+        val firstCpuErr = cpuResult.exceptionOrNull()!!
+        // Clear stale LiteRT-LM cache and retry once when external weights / cache errors occur
+        if (isCacheOrExternalWeightError(firstCpuErr)) {
+          clearEngineCache()
+          val retryResult = runCatching {
+            tryInitEngine(
+              absolutePath = file.absolutePath,
+              backend = Backend.CPU(threadCount = cpuThreads),
+              visionBackend = if (model.supportsVision) Backend.CPU(threadCount = cpuThreads) else null,
+              maxNumTokens = maxTokens,
+            )
+          }
+          if (retryResult.isSuccess) {
+            return@run Triple(retryResult.getOrThrow(), "CPU", if (model.supportsVision) "CPU" else null)
+          }
+        }
+
+        // If vision sub-model initialization fails on constrained hardware, fall back to text-only
+        // so Chat and all 15 AI Tools remain usable offline.
+        if (model.supportsVision) {
+          val textOnlyResult = runCatching {
+            tryInitEngine(
+              absolutePath = file.absolutePath,
+              backend = Backend.CPU(threadCount = cpuThreads),
+              visionBackend = null,
+              maxNumTokens = maxTokens,
+            )
+          }
+          if (textOnlyResult.isSuccess) {
+            loadedVision = false
+            return@run Triple(textOnlyResult.getOrThrow(), "CPU", null)
+          }
+        }
+
+        return@withLock failLoad(model, firstCpuErr)
       }
 
       engine = initOutcome.first
@@ -202,11 +230,14 @@ class LiteRtLmEngine(
       activeConversationId = null
       activeConfigSignature = null
 
-      val modeLabel = if (model.supportsVision) "Vision + Text" else "Text only"
-      val loadMsg = if (fellBackToCpu) {
-        "${model.name} ($modeLabel) loaded on CPU (GPU backend unavailable on this device)."
-      } else {
-        "${model.name} ($modeLabel) loaded on $loadedBackendName. Ready offline."
+      val modeLabel = if (loadedVision) "Vision + Text" else "Text only"
+      val loadMsg = when {
+        model.supportsVision && !loadedVision ->
+          "${model.name} (Text only) loaded on CPU. Vision backend unavailable; OCR still works for images."
+        fellBackToCpu ->
+          "${model.name} ($modeLabel) loaded on CPU (GPU backend unavailable on this device)."
+        else ->
+          "${model.name} ($modeLabel) loaded on $loadedBackendName. Ready offline."
       }
 
       _status.value = EngineStatus(
@@ -214,7 +245,7 @@ class LiteRtLmEngine(
         activeModelId = model.id,
         activeModelName = model.name,
         loadedModelId = model.id,
-        loadedSupportsVision = model.supportsVision,
+        loadedSupportsVision = loadedVision,
         activeBackend = loadedBackendName,
         visionBackend = loadedVisionBackendName,
         isDownloaded = true,
@@ -239,9 +270,7 @@ class LiteRtLmEngine(
   ): Engine {
     ensureNativeLibraryPreloaded()
     runCatching { Engine.setNativeMinLogSeverity(LogSeverity.ERROR) }
-    val cacheDir = File(context.cacheDir, "litertlm_cache").apply {
-      if (!exists()) mkdirs()
-    }
+    val cacheDir = engineCacheDir()
     val engineConfig = EngineConfig(
       modelPath = absolutePath,
       backend = backend,
@@ -253,6 +282,28 @@ class LiteRtLmEngine(
     // Only return candidate after initialize() succeeds; never call close() if initialize() throws.
     candidate.initialize()
     return candidate
+  }
+
+  private fun engineCacheDir(): File = File(context.cacheDir, "litertlm_cache").apply {
+    if (!exists()) mkdirs()
+  }
+
+  private fun clearEngineCache() {
+    runCatching {
+      val dir = File(context.cacheDir, "litertlm_cache")
+      if (dir.exists()) {
+        dir.deleteRecursively()
+      }
+      dir.mkdirs()
+    }
+  }
+
+  private fun isCacheOrExternalWeightError(error: Throwable): Boolean {
+    val raw = error.message.orEmpty()
+    return raw.contains("tflite_weights", ignoreCase = true) ||
+      raw.contains("tf_lite_embedder", ignoreCase = true) ||
+      raw.contains("external_weight", ignoreCase = true) ||
+      raw.contains("cache", ignoreCase = true)
   }
 
   private fun failLoad(model: AiModelDescriptor, error: Throwable): LoadModelResult {
@@ -339,9 +390,9 @@ class LiteRtLmEngine(
         LocalInferenceEvent.ModelNotReady(
           title = if (needsVision) "No vision model loaded" else "No local model loaded",
           detail = if (needsVision) {
-            "Qwen2.5 1.5B Instruct is text-only and uses offline OCR to read text from images instead of inspecting image pixels directly."
+            "Open AI Models to download and load Gemma 4 E2B Instruct (or Gemma 4 E4B Instruct) to inspect images directly on device."
           } else {
-            "Open AI Models to download and load Qwen2.5 1.5B Instruct before generating offline responses."
+            "Open AI Models to download and load Gemma 4 E2B Instruct before generating offline responses."
           },
         )
       )
@@ -353,7 +404,7 @@ class LiteRtLmEngine(
       emit(
         LocalInferenceEvent.ModelNotReady(
           title = "${currentModel.name} is text-only",
-          detail = "Text-only models cannot inspect image pixels directly. Use Offline OCR in the Image Library to extract printed text for Qwen2.5 1.5B Instruct.",
+          detail = "The currently loaded model is text-only. Switch to Gemma 4 E2B Instruct or Gemma 4 E4B Instruct in AI Models for image understanding, or use Offline OCR.",
         )
       )
       return@flow
@@ -635,6 +686,8 @@ class LiteRtLmEngine(
         "Not enough RAM available to run $modelName. Close other background apps and try reloading."
       raw.contains("OpenCL", ignoreCase = true) ->
         "GPU OpenCL acceleration isn't available on this device. Falling back to CPU mode."
+      raw.contains("tflite_weights", ignoreCase = true) || raw.contains("tf_lite_embedder", ignoreCase = true) ->
+        "Could not open $modelName external weights. Install the latest app update (LiteRT-LM 0.21.0+) or delete and re-download the model in AI Models."
       raw.contains("corrupt", ignoreCase = true) || raw.contains("magic", ignoreCase = true) || raw.contains("invalid", ignoreCase = true) ->
         "The downloaded file for $modelName appears corrupted or incompatible. Delete and re-download it."
       raw.contains("abi", ignoreCase = true) || raw.contains("architecture", ignoreCase = true) || raw.contains("UnsatisfiedLinkError", ignoreCase = true) ->
@@ -671,7 +724,7 @@ class LiteRtLmEngine(
 
 /**
  * Stateful streaming filter that removes `<think>...</think>` reasoning blocks emitted
- * by some reasoning models (e.g., Qwen3 thinking variant), even when tags are split
+ * by some reasoning models, even when tags are split
  * across token chunks.
  */
 internal class StreamingThinkTagStripper {
@@ -814,6 +867,10 @@ internal sealed class LoopCheckResult {
  */
 internal class RepetitionLoopGuard {
   private val punctuationOnlyLine = Regex("""^[\s{}()\[\];,.:`'"]*$""")
+  private val dividerOrBoilerplateLine = Regex(
+    """(-{6,}|={6,}|\*{6,}|_{6,})|^(?:std::)?(?:cout|cin|cerr|printf|scanf|getline|print|println|System\.out\.print(?:ln)?|return|break|continue|case\s+|default\s*:|//)""",
+    RegexOption.IGNORE_CASE,
+  )
   private val fencedBlockStart = Regex("""^```""")
 
   fun check(buffer: CharSequence): LoopCheckResult {
@@ -927,16 +984,20 @@ internal class RepetitionLoopGuard {
       }
     }
 
-    // 2c. Same substantial line repeated >= 3 times inside the last 40 non-empty lines
-    if (nonEmpty.size >= 6) {
+    // 2c. Same substantial non-boilerplate line repeated >= 4 times inside the last 40 non-empty lines
+    if (nonEmpty.size >= 8) {
       val windowStart = (nonEmpty.size - 40).coerceAtLeast(0)
       val latest = nonEmpty.last()
-      if (latest.trimmed.length >= 28 && !punctuationOnlyLine.matches(latest.trimmed) && !latest.trimmed.startsWith("```")) {
+      if (latest.trimmed.length >= 28 &&
+        !punctuationOnlyLine.matches(latest.trimmed) &&
+        !dividerOrBoilerplateLine.containsMatchIn(latest.trimmed) &&
+        !latest.trimmed.startsWith("```")
+      ) {
         var count = 0
         for (i in windowStart until nonEmpty.size) {
           if (nonEmpty[i].trimmed == latest.trimmed) count++
         }
-        if (count >= 3) {
+        if (count >= 4) {
           return LoopCheckResult.StopAndTruncate(latest.startOffset)
         }
       }

@@ -169,7 +169,7 @@ fun ChatScreen(
           text = if (hasLoadedModel) {
             "${engineStatus.activeModelName} is text-only — images are read using offline OCR."
           } else {
-            "Download Qwen2.5 1.5B Instruct in AI Models. Tap any image to run offline OCR."
+            "Download Gemma 4 E2B Instruct in AI Models for Vision + Text, or tap any image to run offline OCR."
           },
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,

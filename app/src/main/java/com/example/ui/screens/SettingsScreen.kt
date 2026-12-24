@@ -418,7 +418,7 @@ fun SettingsScreen(
         SettingsInfoRow(
           icon = Icons.Outlined.Memory,
           title = "Inference runtime",
-          value = "LiteRT-LM 0.18.0",
+          value = "LiteRT-LM 0.21.0",
         )
         SettingsInfoRow(
           icon = Icons.Outlined.Description,

@@ -12,7 +12,9 @@ import com.example.domain.model.DocumentProcessingStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.UUID
 
 data class ProcessedDocumentBundle(
@@ -83,8 +85,18 @@ object DocumentProcessor {
       }
 
       onProgress("Copying file to private storage…", 0.05f)
-      val safeSuffix = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(80)
-      val targetFile = File(getDocumentsDir(context), "${UUID.randomUUID().toString().take(8)}_$safeSuffix")
+      val baseDir = getDocumentsDir(context)
+      val safeSuffix = displayName
+        .substringAfterLast('/')
+        .substringAfterLast('\\')
+        .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        .trimStart('.', '_')
+        .take(80)
+        .ifBlank { "document.${format.extension}" }
+      val targetFile = File(baseDir, "${UUID.randomUUID().toString().take(8)}_$safeSuffix")
+      if (!targetFile.canonicalPath.startsWith(baseDir.canonicalPath + File.separator)) {
+        throw DocumentParseException.CorruptedFile("Invalid destination path for document.")
+      }
       copiedFile = targetFile
 
       val input = resolver.openInputStream(sourceUri)
@@ -270,9 +282,45 @@ object DocumentProcessor {
     if (uriString.isNullOrBlank()) return null
     val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
     if (uri.scheme == "file" && uri.path != null) {
-      return File(uri.path!!).takeIf { it.exists() }
+      return File(uri.path!!).takeIf { it.exists() && it.isFile }
     }
     return null
+  }
+
+  /**
+   * Computes a streaming SHA-256 hex digest without loading the whole document into RAM.
+   */
+  fun computeSha256(file: File): String? = runCatching {
+    if (!file.exists() || !file.isFile) return@runCatching null
+    val digest = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(16_384)
+    FileInputStream(file).use { input ->
+      while (true) {
+        val read = input.read(buffer)
+        if (read <= 0) break
+        digest.update(buffer, 0, read)
+      }
+    }
+    digest.digest().joinToString("") { b -> "%02x".format(b) }
+  }.getOrNull()
+
+  /**
+   * Checks whether [candidateFile] is byte-for-byte identical to any existing document in
+   * [existingDocs] (pairs of `documentId to file`), pre-filtering by exact file size before hashing.
+   * Returns the matching documentId, or `null` if unique.
+   */
+  fun findDuplicateByHash(
+    candidateFile: File,
+    existingDocs: List<Pair<String, File>>,
+  ): String? {
+    if (!candidateFile.exists() || !candidateFile.isFile || candidateFile.length() == 0L) return null
+    val candidateSize = candidateFile.length()
+    val sizeMatches = existingDocs.filter { (_, f) ->
+      f.exists() && f.isFile && f.canonicalPath != candidateFile.canonicalPath && f.length() == candidateSize
+    }
+    if (sizeMatches.isEmpty()) return null
+    val candidateHash = computeSha256(candidateFile) ?: return null
+    return sizeMatches.firstOrNull { (_, f) -> computeSha256(f) == candidateHash }?.first
   }
 
   fun calculateStorageBytes(context: Context): Long {

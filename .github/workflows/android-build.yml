@@ -143,14 +143,15 @@ jobs:
           name: ${{ startsWith(github.ref, 'refs/tags/v') && format('Personal AI Android {0}', github.ref_name) || 'Personal AI Android (Latest)' }}
           make_latest: "true"
           body: |
-            Download **personal-ai.apk** below and install it on your **Android phone or tablet** (Android 7.0+ API 24, 64-bit ARM `arm64-v8a`, 5 GB min / 6 GB+ recommended RAM, ~2.0 GB free space).
+            Download **personal-ai.apk** below and install it on your **Android phone or tablet** (Android 7.0+ API 24, 64-bit ARM `arm64-v8a`, 6–8 GB+ RAM recommended for E2B, 8–12 GB+ for E4B, ~3.0 GB free space).
 
-            ### Highlights (v1.2 · Seetal)
-            - **Default Local Model:** `Qwen2.5 1.5B Instruct` (~1.5 GB Q8, 4K context, text-only + offline OCR for images)
-            - **Hybrid Local RAG:** Offline vector + BM25 + bilingual concept search across **PDF (incl. scanned/mixed OCR), DOCX, XLSX, PPTX, TXT/MD/LOG, CSV/TSV**
-            - **Layout-Aware OCR:** Table reconstruction + honest diagram/chart notice via ML Kit OCR
-            - **Complete Code Generation:** Auto-continuation + static bracket/syntax checker + rolling conversation memory
-            - **Adaptive Phone & Tablet UI:** 2-column/3-column grid and permanent navigation drawer on wide screens
-            - **Storage & Privacy:** 7-day auto-delete default and foreground-only optional quick facts (~1–5 KB)
+            ### Highlights (v1.4.1 · Seetal)
+            - **Code Generation Bug Fix:** Fixed false-positive "got stuck repeating itself" rejection on valid multi-method C++/Java/Python OOP programs with repeated divider or I/O boilerplate lines, and salvaged valid code prefixes if a trailing loop occurs
+            - **LiteRT-LM 0.21.0 + Gemma 4 E2B Default:** Stable `.litertlm` 1.9.0 external weights loading with cache cleanup and CPU/text-only fallbacks across Chat & all 15 AI Tools
+            - **Security & Safe Document Parsing:** 100 MB attachment cap, canonical path containment, filename sanitization, ZIP entry-flood guards (`MAX_ZIP_ENTRIES = 2000`) on DOCX/XLSX/PPTX, and SHA-256 duplicate document detection
+            - **Smarter Reasoning, Honesty & Context:** Bilingual follow-up language inheritance, explicit topic resolution, fabricated confidence % scrubbing, multi-part completeness checks, Hinglish contradiction detection, and read-only code safety warnings (incl. Go, Rust, SQL, HTML, PHP)
+            - **Improved Local RAG & Memory:** Fixed `maxGrams` bound in `LocalVectorIndex`, added bilingual concept clusters (education, health, location, person, tech), and expanded rolling memory cues for Hindi/Hinglish and filenames
+            - **Hybrid Local Formats:** PDF (incl. scanned/mixed OCR), DOCX, XLSX, PPTX, TXT/MD/LOG, CSV/TSV (`text/markdown` & `text/tab-separated-values` picker support)
+            - **Optional Upgrade Model:** `Gemma 4 E4B Instruct` (~3.25 GB, Vision + Text, Apache 2.0, ungated)
           files: |
             dist/*.apk

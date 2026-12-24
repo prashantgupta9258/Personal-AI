@@ -329,7 +329,7 @@ data class InferenceConfig(
 data class AppSettings(
   val themeMode: ThemeMode = ThemeMode.LIGHT,
   val language: String = "English",
-  val defaultModelId: String = "qwen2.5-1.5b-it",
+  val defaultModelId: String = "gemma-4-e2b-it",
   val preferOfflineMode: Boolean = true,
   val autoCacheAssets: Boolean = true,
   val saveChatHistory: Boolean = true,

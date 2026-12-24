@@ -62,6 +62,10 @@ object AnswerVerificationEngine {
     RegexOption.IGNORE_CASE,
   )
   private val SPECIFIC_YEAR_REGEX = Regex("""\b(1\d{3}|20\d{2})\b""")
+  private val FABRICATED_CONFIDENCE_REGEX = Regex(
+    """\b(?:i\s+am\s+)?\d{2,3}%\s*(?:confident|sure|certain|accurate|guaranteed|correct|verified)\b""",
+    RegexOption.IGNORE_CASE,
+  )
   private val FINAL_X_REGEX = Regex("""\bx\s*=\s*(-?\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
   private val NUMBER_REGEX = Regex("""-?\d+(?:\.\d+)?""")
 
@@ -102,19 +106,27 @@ object AnswerVerificationEngine {
     var severeFailure = false
     var partialCaution = false
 
-    // 1. Degenerate repetition / looping check (common failure mode in 0.6B INT4 models)
+    // 1. Degenerate repetition / looping check (guard against stuck generation in quantized local models)
+    // Never discard a valid multi-method program just because boilerplate lines repeat across methods.
     if (isDegenerateLoop(output)) {
-      return VerificationReport(
-        refinedAnswer = honestUnknownFor(
-          analysis.language,
-          "My offline model got stuck repeating itself instead of forming a reliable answer.",
-        ),
-        isVerified = false,
-        checksPassed = emptyList(),
-        issuesDetected = listOf("Detected degenerate repetition loop in model output."),
-        confidence = AnswerConfidence.LOW_CONFIDENCE,
-        confidenceReason = "Model output degenerated into repeated text.",
-      )
+      val salvaged = salvageNonRepeatingPrefix(output)
+      if (salvaged != null) {
+        issues.add("Trimmed repeated trailing text while keeping the valid part of the answer.")
+        output = "$salvaged\n\n*Note: Generation started repeating near the end, so I kept the clean part above.*"
+        partialCaution = true
+      } else {
+        return VerificationReport(
+          refinedAnswer = honestUnknownFor(
+            analysis.language,
+            "My offline model got stuck repeating itself instead of forming a reliable answer.",
+          ),
+          isVerified = false,
+          checksPassed = emptyList(),
+          issuesDetected = listOf("Detected degenerate repetition loop in model output."),
+          confidence = AnswerConfidence.LOW_CONFIDENCE,
+          confidenceReason = "Model output degenerated into repeated text.",
+        )
+      }
     }
 
     // 2. Honesty guard: flag unsupported execution / live-search claims
@@ -243,7 +255,7 @@ object AnswerVerificationEngine {
 
     // 10. Specific offline-fact hallucination guard:
     // On an obscure/exact factual question with NO online/doc grounding, specific dates/years from
-    // a tiny 0.6B model should be marked PARTIAL_CONFIDENCE with an honest uncertainty caveat.
+    // an on-device Gemma 4 E2B Instruct model should be marked PARTIAL_CONFIDENCE with an honest uncertainty caveat.
     val ungroundedSpecificFact = !usedOnlineContext && !hasDocContext && !mathVerified &&
       OBSCURE_SPECIFIC_FACT_REGEX.containsMatchIn(analysis.normalizedQuestion) &&
       (SPECIFIC_YEAR_REGEX.containsMatchIn(output) || Regex("""\b\d{4,}\b""").containsMatchIn(output))
@@ -255,10 +267,21 @@ object AnswerVerificationEngine {
       partialCaution = true
     }
 
-    // 11. Never leave a misleading trailing "100% verified" claim if nothing was actually verified
-    if (!mathVerified && checksPassed.isEmpty() && Regex("""\b100%\s+verified\b""", RegexOption.IGNORE_CASE).containsMatchIn(output)) {
-      output = output.replace(Regex("""\b100%\s+verified\b""", RegexOption.IGNORE_CASE), "draft answer")
-      issues.add("Removed unverified certainty claim.")
+    // 11. Strip fabricated confidence/accuracy percentages unless backed by deterministic verification
+    if (!mathVerified && FABRICATED_CONFIDENCE_REGEX.containsMatchIn(output)) {
+      output = output.replace(FABRICATED_CONFIDENCE_REGEX, "unverified estimate")
+      issues.add("Removed fabricated confidence/accuracy percentage claim.")
+      partialCaution = true
+    }
+
+    // 11b. Multi-part completeness check when the user asked 2+ distinct sub-questions
+    if (analysis.subQuestions.size >= 2) {
+      val missingParts = findMissingSubQuestionParts(analysis.subQuestions, output)
+      if (missingParts.isNotEmpty()) {
+        issues.add("Response may not have answered part(s): ${missingParts.joinToString(", ")}.")
+        output += "\n\n*Note: It looks like part(s) ${missingParts.joinToString(", ")} of your question may be missing — ask me to answer that part specifically if needed.*"
+        partialCaution = true
+      }
     }
 
     // 12. Classify final AnswerConfidence honestly
@@ -289,28 +312,152 @@ object AnswerVerificationEngine {
     )
   }
 
-  private fun isDegenerateLoop(text: String): Boolean {
+  private val SEPARATOR_LINE_REGEX = Regex("""^[\s\-=*_#/~`+|.,;:()\[\]{}'"]+$|(-{6,}|={6,}|\*{6,}|_{6,})""")
+  private val CODE_BOILERPLATE_REGEX = Regex(
+    """^(?:std::)?(?:cout|cin|cerr|printf|scanf|puts|print|println|getline|System\.out\.print(?:ln)?|return|break|continue|case\s+|default\s*:|else\b|try\b|catch\b|finally\b|public\s*:|private\s*:|protected\s*:|override\b|//|#include|import\s+|using\s+namespace)""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val CODE_LINE_HINT_REGEX = Regex(
+    """[;{}]|^\s*(?:#include|class\s+|struct\s+|void\s+|int\s+|double\s+|float\s+|bool\s+|string\s+|std::|cout\s*<<|cin\s*>>|def\s+|func\s+|fn\s+|public\s+|private\s+|protected\s+)""",
+    RegexOption.IGNORE_CASE,
+  )
+
+  internal fun isDegenerateLoop(text: String): Boolean {
     if (text.length < 60) return false
-    // Same short sentence repeated >= 3 times
-    val sentences = text.split(Regex("""[.!?\n]+"""))
+
+    val codeBlocks = FENCE_REGEX.findAll(text).map { it.groupValues[2] }.toList()
+    val proseOnly = FENCE_REGEX.replace(text, "\n").trim()
+
+    // Check prose outside fenced code blocks (unless the entire text is unfenced code)
+    if (proseOnly.isNotEmpty()) {
+      if (isLikelyUnfencedCode(proseOnly)) {
+        if (hasCodeRepetitionLoop(proseOnly)) return true
+      } else {
+        if (hasProseRepetitionLoop(proseOnly)) return true
+      }
+    }
+
+    // Check inside fenced code blocks using strict consecutive non-boilerplate rules
+    if (codeBlocks.any { hasCodeRepetitionLoop(it) }) return true
+
+    return false
+  }
+
+  private fun isLikelyUnfencedCode(text: String): Boolean {
+    val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    if (lines.size < 4) return false
+    val codeLikeCount = lines.count { CODE_LINE_HINT_REGEX.containsMatchIn(it) }
+    return codeLikeCount * 2 >= lines.size
+  }
+
+  private fun hasProseRepetitionLoop(prose: String): Boolean {
+    val sentences = prose.split(Regex("""[.!?\n]+"""))
       .map { it.trim().lowercase() }
-      .filter { it.length >= 12 }
+      .filter { it.length >= 12 && it.any(Char::isLetterOrDigit) && !SEPARATOR_LINE_REGEX.matches(it) }
+    if (sentences.size >= 3) {
+      // 3+ identical consecutive prose sentences
+      var run = 1
+      for (i in 1 until sentences.size) {
+        if (sentences[i] == sentences[i - 1]) {
+          run++
+          if (run >= 3) return true
+        } else {
+          run = 1
+        }
+      }
+    }
     if (sentences.size >= 4) {
-      val counts = sentences.groupingBy { it }.eachCount()
-      if (counts.values.any { it >= 3 }) return true
+      val maxCount = sentences.groupingBy { it }.eachCount().values.maxOrNull() ?: 0
+      // Only flag non-consecutive repeats when one sentence dominates >= 35% of the prose
+      if (maxCount >= 3 && maxCount * 100 >= sentences.size * 35) return true
     }
     // Single word repeated >= 6 times consecutively
-    if (Regex("""\b([a-zA-Z]{2,})\b(?:\s+\1){5,}""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+    if (Regex("""\b([a-zA-Z]{2,})\b(?:\s+\1){5,}""", RegexOption.IGNORE_CASE).containsMatchIn(prose)) {
       return true
     }
     return false
   }
 
+  private fun hasCodeRepetitionLoop(code: String): Boolean {
+    val lines = code.lines()
+      .map { it.trim() }
+      .filter { it.length >= 16 && !SEPARATOR_LINE_REGEX.matches(it) && !CODE_BOILERPLATE_REGEX.containsMatchIn(it) }
+    if (lines.size >= 4) {
+      var run = 1
+      for (i in 1 until lines.size) {
+        if (lines[i] == lines[i - 1]) {
+          run++
+          if (run >= 4) return true
+        } else {
+          run = 1
+        }
+      }
+    }
+    // Word stuttering inside code (higher threshold to spare intentional padding/examples)
+    if (Regex("""\b([a-zA-Z]{2,})\b(?:\s+\1){7,}""", RegexOption.IGNORE_CASE).containsMatchIn(code)) {
+      return true
+    }
+    return false
+  }
+
+  private fun salvageNonRepeatingPrefix(text: String): String? {
+    val firstBlock = FENCE_REGEX.find(text)
+    if (firstBlock != null) {
+      val code = firstBlock.groupValues[2].trim()
+      if (code.length >= 80 && !hasCodeRepetitionLoop(code)) {
+        return firstBlock.value.trim()
+      }
+      // Trim trailing consecutive repeated lines inside the first code block if prefix is valid
+      val lang = firstBlock.groupValues[1]
+      val deduped = trimConsecutiveRepeatedLines(code)
+      if (deduped.length >= 80 && !hasCodeRepetitionLoop(deduped)) {
+        return "```$lang\n$deduped\n```"
+      }
+    }
+    return null
+  }
+
+  private fun trimConsecutiveRepeatedLines(text: String): String {
+    val out = mutableListOf<String>()
+    var lastTrimmed = ""
+    var repeatCount = 0
+    for (line in text.lines()) {
+      val trimmed = line.trim()
+      if (trimmed.length >= 16 && !SEPARATOR_LINE_REGEX.matches(trimmed) && trimmed == lastTrimmed) {
+        repeatCount++
+        if (repeatCount >= 2) break
+      } else {
+        lastTrimmed = trimmed
+        repeatCount = 1
+      }
+      out.add(line)
+    }
+    return out.joinToString("\n").trimEnd()
+  }
+
   private fun hasPolarityContradiction(text: String): Boolean {
-    val firstParagraph = text.take(280).lowercase()
-    val saysYes = Regex("""^\s*yes[,.!\s]|\bit is true\b""").containsMatchIn(firstParagraph)
-    val saysNo = Regex("""\bno,\s+it\s+is\s+not\b|\bit is false\b|\bit is actually not\b""").containsMatchIn(firstParagraph)
+    val firstParagraph = text.take(320).lowercase()
+    val saysYes = Regex("""^\s*(?:yes|haan|ji haan)[,.!\s]|\bit is true\b|\byeh sahi hai\b""").containsMatchIn(firstParagraph)
+    val saysNo = Regex("""\bno,\s+it\s+is\s+not\b|\bit is false\b|\bit is actually not\b|\byeh sahi nahi\b|\bnahi,\s+yeh galat\b|\bgalat hai\b""").containsMatchIn(firstParagraph)
     return saysYes && saysNo
+  }
+
+  private fun findMissingSubQuestionParts(subQuestions: List<SubQuestion>, output: String): List<String> {
+    val outLower = output.lowercase()
+    val missing = mutableListOf<String>()
+    subQuestions.forEach { part ->
+      val label = part.label.ifBlank { part.index.toString() }
+      val tokens = Regex("""[a-zA-Z]{4,}""")
+        .findAll(part.text.lowercase())
+        .map { it.value }
+        .filterNot { it in STOP_WORDS }
+        .distinct()
+        .toList()
+      if (tokens.isEmpty()) return@forEach
+      val hasOverlap = tokens.any { tok -> outLower.contains(tok.take(minOf(tok.length, 5))) }
+      if (!hasOverlap) missing.add(label)
+    }
+    return missing
   }
 
   /**
@@ -391,6 +538,9 @@ object AnswerVerificationEngine {
         result.issues.forEach { issue ->
           issues.add("Code block ${idx + 1} (${result.language}): $issue")
         }
+      }
+      result.securityWarnings.forEach { warning ->
+        issues.add("Security note (block ${idx + 1}): $warning")
       }
     }
 
