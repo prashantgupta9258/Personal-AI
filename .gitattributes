@@ -2,3 +2,4 @@
 *.apk binary
 apk-parts/* binary
 apk-parts/*.part* binary
+*.sh text eol=lf
