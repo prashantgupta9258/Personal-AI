@@ -28,13 +28,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Assemble downloadable APK from parts
+      - name: Assemble & verify downloadable APK from parts
         run: |
           mkdir -p web/downloads
-          cat apk-parts/personal-ai.apk.part* > web/downloads/personal-ai.apk
-          test "$(wc -c < web/downloads/personal-ai.apk)" -gt 10000000
+          LC_ALL=C sh -c 'cat apk-parts/personal-ai.apk.part*' > web/downloads/personal-ai.apk
+          test "$(wc -c < web/downloads/personal-ai.apk)" -eq 69001547
+          echo "784f539fd3cbd447a9aaa1b13509cefcaea2af32d1ebe825715ded4414214bf9  web/downloads/personal-ai.apk" | sha256sum -c -
+          unzip -tq web/downloads/personal-ai.apk
           ls -lh web/downloads/personal-ai.apk
-          sha256sum web/downloads/personal-ai.apk
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

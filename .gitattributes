@@ -1,0 +1,4 @@
+# Ensure APK binaries and split chunks are never modified by line-ending conversion
+*.apk binary
+apk-parts/* binary
+apk-parts/*.part* binary

@@ -4,9 +4,9 @@
 
 ## Latest APK Build (`v1.2`, `versionCode 2`)
 
-- **Size:** `~69 MB` (`72,737,099` bytes, 64-bit `arm64-v8a`)
-- **Chunks:** `apk-parts/personal-ai.apk.part00` .. `part07` (8 chunks, `< 9.5 MB` each)
-- **SHA-256:** `49835a2c77392b40beac09e31d8230df04ac293361fca72760cde489d466d4d0`
+- **Size:** `~66 MB` (`69,001,547` bytes, 64-bit `arm64-v8a`, clean repack + 16KB aligned + v1/v2/v3 signed)
+- **Chunks:** `apk-parts/personal-ai.apk.part00` .. `part07` (8 chunks, `< 9.5 MB` each, protected by `.gitattributes` binary rules)
+- **SHA-256:** `784f539fd3cbd447a9aaa1b13509cefcaea2af32d1ebe825715ded4414214bf9`
 - **Default Local Model:** `Qwen2.5 1.5B Instruct` (`~1.5 GB` Q8, 4K context, text-only + offline OCR for images)
 
 ## Project Structure
@@ -48,7 +48,7 @@ Vercel hosts the fast **Personal AI Download Portal** (`web/`), and `vercel.json
 
 ## 3. Install / Build on Android Phone or Tablet
 
-- **Users:** Download `personal-ai.apk` (~69 MB) from the Vercel/GitHub portal or GitHub Releases, allow **Install unknown apps**, and tap the APK to install. On first launch with Wi-Fi, open **Models** to download `Qwen2.5 1.5B Instruct` (~1.5 GB).
+- **Users:** Download `personal-ai.apk` (~66 MB) from the Vercel/GitHub portal or GitHub Releases, allow **Install unknown apps**, and tap the APK to install. On first launch with Wi-Fi, open **Models** to download `Qwen2.5 1.5B Instruct` (~1.5 GB).
 - **Developers (Android Studio):** Open the project root in Android Studio, sync Gradle, connect an Android phone or tablet with USB Debugging enabled, and click **Run** (or **Build → Build APK(s)**).
 
 ### Phone & Tablet Requirements
@@ -56,7 +56,7 @@ Vercel hosts the fast **Personal AI Download Portal** (`web/`), and `vercel.json
 - **Devices:** Android phones & tablets (adaptive layout for portrait, landscape & wide screens)
 - **OS & CPU:** Android 7.0 (API 24)+ · 64-bit ARM (`arm64-v8a`)
 - **RAM:** 5 GB minimum · **6 GB+ recommended** for smooth `Qwen2.5 1.5B Instruct` inference
-- **Free Storage:** ~2.0 GB free (~69 MB APK + ~1.5 GB `Qwen2.5 1.5B Instruct` model + headroom)
+- **Free Storage:** ~2.0 GB free (~66 MB APK + ~1.5 GB `Qwen2.5 1.5B Instruct` model + headroom)
 - **Supported Files:** PDF (incl. scanned & mixed OCR up to 40 pages), DOCX, XLSX, PPTX, TXT/MD/LOG, CSV/TSV · JPEG, PNG, WEBP (offline OCR; diagram/chart honest warning since Qwen2.5 1.5B Instruct is text-only)
 - **Auto-Delete:** Chats, photos, and documents auto-delete after **7 days** by default (configurable in **Storage Management**)
 - **Internet:** Zero background usage — first-time model download + optional foreground-only quick facts (~1–5 KB)
