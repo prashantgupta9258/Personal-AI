@@ -68,7 +68,7 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 
-      - name: Prepare downloadable APK artifact (phone-only arm64-v8a)
+      - name: Prepare downloadable APK artifact (arm64-v8a for phones & tablets)
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/personal-ai-unsigned.apk
@@ -88,6 +88,7 @@ jobs:
           "$BUILD_TOOLS_DIR/apksigner" verify dist/personal-ai.apk
           rm -f dist/personal-ai-unsigned.apk dist/personal-ai-aligned.apk
           ls -lh dist/personal-ai.apk
+          sha256sum dist/personal-ai.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -115,6 +116,14 @@ jobs:
           name: ${{ startsWith(github.ref, 'refs/tags/v') && format('Personal AI Android {0}', github.ref_name) || 'Personal AI Android (Latest)' }}
           make_latest: "true"
           body: |
-            Download **personal-ai.apk** below and install it on your Android phone (Android 7.0+, 64-bit ARM recommended, 3–4 GB+ RAM, ~600 MB free space).
+            Download **personal-ai.apk** below and install it on your **Android phone or tablet** (Android 7.0+ API 24, 64-bit ARM `arm64-v8a`, 5 GB min / 6 GB+ recommended RAM, ~2.0 GB free space).
+
+            ### Highlights (v1.2 · Seetal)
+            - **Default Local Model:** `Qwen2.5 1.5B Instruct` (~1.5 GB Q8, 4K context, text-only + offline OCR for images)
+            - **Hybrid Local RAG:** Offline vector + BM25 + bilingual concept search across **PDF (incl. scanned/mixed OCR), DOCX, XLSX, PPTX, TXT/MD/LOG, CSV/TSV**
+            - **Layout-Aware OCR:** Table reconstruction + honest diagram/chart notice via ML Kit OCR
+            - **Complete Code Generation:** Auto-continuation + static bracket/syntax checker + rolling conversation memory
+            - **Adaptive Phone & Tablet UI:** 2-column/3-column grid and permanent navigation drawer on wide screens
+            - **Storage & Privacy:** 7-day auto-delete default and foreground-only optional quick facts (~1–5 KB)
           files: |
             dist/*.apk

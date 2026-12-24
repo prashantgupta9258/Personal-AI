@@ -34,6 +34,7 @@ jobs:
           cat apk-parts/personal-ai.apk.part* > web/downloads/personal-ai.apk
           test "$(wc -c < web/downloads/personal-ai.apk)" -gt 10000000
           ls -lh web/downloads/personal-ai.apk
+          sha256sum web/downloads/personal-ai.apk
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

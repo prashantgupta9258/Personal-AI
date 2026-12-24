@@ -1,6 +1,6 @@
 {
   "name": "Personal AI",
-  "description": "A private, offline-ready Android AI assistant workspace with local SQLite persistence, rich chat interface, attachments, and modular engine architecture.",
+  "description": "A private, offline-first Android phone and tablet AI assistant (Seetal) powered by Qwen2.5 1.5B Instruct with hybrid local RAG, PDF/DOCX/XLSX/PPTX/TXT/CSV parsing, layout-aware OCR, coding auto-continuation, and 7-day auto-delete.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

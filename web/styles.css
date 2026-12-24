@@ -313,6 +313,13 @@ code {
   max-width: 680px;
 }
 
+.badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
 .pill {
   display: inline-block;
   padding: 5px 12px;
@@ -321,7 +328,13 @@ code {
   color: var(--accent-fg);
   font-size: 0.8rem;
   font-weight: 700;
-  margin-bottom: 14px;
+}
+
+.pill-muted {
+  background: var(--bg-tinted);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  font-weight: 600;
 }
 
 .hero h1 {
@@ -406,7 +419,8 @@ code {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  overflow: hidden;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .req-table {
@@ -540,18 +554,42 @@ code {
   color: #115e59;
 }
 
+@media (min-width: 700px) and (max-width: 1024px) {
+  .topbar-inner,
+  .hero,
+  .section {
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+  .grid-features {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .grid-3 > .card:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 540px) {
   #headerDownloadBtn span {
     display: none;
   }
   .btn-compact {
-    width: 44px;
+    width: 48px;
+    min-height: 48px;
     padding: 0;
   }
   .hero {
-    padding-top: 36px;
+    padding-top: 32px;
+  }
+  .req-table th,
+  .req-table td {
+    padding: 12px 12px;
+    font-size: 0.88rem;
   }
   .req-table th {
-    width: 40%;
+    width: 38%;
   }
 }

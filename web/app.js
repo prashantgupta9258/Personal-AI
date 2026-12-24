@@ -44,7 +44,7 @@
   // Populate dynamic labels
   const drawerVersion = document.getElementById("drawerVersionLabel");
   if (drawerVersion && cfg.version) {
-    drawerVersion.textContent = "v" + cfg.version + " · Android";
+    drawerVersion.textContent = "v" + cfg.version + " · Seetal · Phone & Tablet";
   }
 
   const drawerMeta = document.getElementById("drawerApkMeta");
@@ -55,11 +55,11 @@
   const heroMeta = document.getElementById("heroApkMeta");
   if (heroMeta) {
     heroMeta.textContent =
-      (cfg.minAndroid || "Android 7.0+") +
+      (cfg.minAndroid || "Android 7.0+ (API 24)") +
       " · 64-bit ARM · " +
-      (cfg.minRam || "3–4 GB+ RAM") +
+      (cfg.minRam || "5 GB min · 6 GB+ recommended RAM") +
       " · " +
-      (cfg.apkSizeLabel || "~69 MB APK");
+      (cfg.apkSizeLabel || "~69 MB APK (+1.5 GB model)");
   }
 
   const statusNote = document.getElementById("downloadStatusNote");
@@ -141,7 +141,9 @@
           }
           if (drawerMeta) {
             drawerMeta.textContent =
-              detectedSizeLabel + " APK (Android 64-bit) · " + (cfg.minAndroid || "Android 7.0+");
+              detectedSizeLabel +
+              " APK (Phone & Tablet arm64-v8a) · +1.5 GB Qwen2.5 1.5B Instruct · " +
+              (cfg.minAndroid || "Android 7.0+");
           }
         }
       })
@@ -204,7 +206,7 @@
         modalBody.textContent =
           "Your download (" +
           sizeText +
-          ' Android 64-bit APK) has started. After it finishes, tap personal-ai.apk and allow "Install unknown apps" if asked.';
+          ' Android Phone & Tablet 64-bit APK) has started. After it finishes, tap personal-ai.apk and allow "Install unknown apps" if asked.';
       }
       modalDirectLink.setAttribute("href", apkUrl);
       modalDirectLink.setAttribute("download", apkFileName);

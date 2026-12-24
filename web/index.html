@@ -4,8 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0F172A" />
-  <meta name="description" content="Download Personal AI (Seetal) for Android — smart local AI chat, fresh per-question answers, foreground-only online quick facts, coding assistant, email writer, OCR, PDF Q&A, and 7-day auto-delete." />
-  <title>Personal AI (Seetal) — Download for Android</title>
+  <meta name="description" content="Download Personal AI (Seetal v1.2) for Android phones and tablets — Qwen2.5 1.5B Instruct default offline model, hybrid local RAG (PDF/DOCX/XLSX/PPTX/TXT/CSV), layout-aware OCR, complete coding auto-continuation, and 7-day auto-delete." />
+  <title>Personal AI (Seetal v1.2) — Download for Android Phone &amp; Tablet</title>
   <link rel="icon" href="./favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" sizes="64x64" href="./assets/favicon.png" />
   <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
@@ -31,7 +31,7 @@
         </span>
         <span class="brand-text">
           <strong>Personal AI</strong>
-          <small>Local-first Android</small>
+          <small>Phones &amp; Tablets · Local AI</small>
         </span>
       </a>
 
@@ -67,7 +67,7 @@
         </span>
         <span class="brand-text">
           <strong>Personal AI</strong>
-          <small id="drawerVersionLabel">v1.1 · Seetal · Android</small>
+          <small id="drawerVersionLabel">v1.2 · Seetal · Phone &amp; Tablet</small>
         </span>
       </div>
       <button id="menuCloseBtn" class="icon-btn" type="button" aria-label="Close menu">
@@ -76,9 +76,9 @@
     </div>
 
     <div class="drawer-download-card">
-      <span class="badge-chip">Android App</span>
-      <h3>Download on Mobile</h3>
-      <p id="drawerApkMeta">~69 MB APK (Android 64-bit) · Android 7.0+</p>
+      <span class="badge-chip">Phone &amp; Tablet APK</span>
+      <h3>Download on Android</h3>
+      <p id="drawerApkMeta">~69 MB APK (arm64-v8a) · +1.5 GB Qwen2.5 1.5B Instruct · Android 7.0+</p>
       <a class="btn btn-primary btn-full" href="./downloads/personal-ai.apk" download="personal-ai.apk" data-action="download-apk">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.59l3.3-3.3 1.4 1.42L12 16.41l-4.7-4.7 1.4-1.42 3.3 3.3V3h2zM5 18h14v2H5v-2z"/></svg>
         <span>Download App (.apk)</span>
@@ -88,11 +88,11 @@
     <nav class="drawer-nav" aria-label="Portal sections">
       <a href="#features" class="drawer-link" data-close-drawer>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8 5.8 21.3l2.4-7.4L2 9.4h7.6L12 2z"/></svg>
-        <span>Features</span>
+        <span>Features (v1.2)</span>
       </a>
       <a href="#requirements" class="drawer-link" data-close-drawer>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 1H7a2 2 0 00-2 2v18a2 2 0 002 2h10a2 2 0 002-2V3a2 2 0 00-2-2zm0 18H7V5h10v14z"/></svg>
-        <span>Mobile Requirements</span>
+        <span>Phone &amp; Tablet Specs</span>
       </a>
       <a href="#install" class="drawer-link" data-close-drawer>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
@@ -109,7 +109,7 @@
     </nav>
 
     <div class="drawer-footer">
-      <p>Private, offline-capable AI assistant powered by on-device models.</p>
+      <p>Private, offline-first AI assistant for Android phones &amp; tablets powered by Qwen2.5 1.5B Instruct.</p>
     </div>
   </aside>
 
@@ -117,12 +117,16 @@
     <!-- Hero -->
     <section class="hero">
       <div class="hero-content">
-        <span class="pill">v1.1 · Meet Seetal · Offline-first Android AI</span>
-        <h1>Personal AI for your Android phone.</h1>
+        <div class="badge-row">
+          <span class="pill">v1.2 · Meet Seetal</span>
+          <span class="pill pill-muted">Qwen2.5 1.5B Instruct</span>
+          <span class="pill pill-muted">Phones &amp; Tablets</span>
+        </div>
+        <h1>Personal AI for your Android phone &amp; tablet.</h1>
         <p class="hero-subtitle">
-          Meet <strong>Seetal</strong> — smarter question-focused answers with zero stale context,
-          foreground-only online quick facts, unlimited free questions, coding assistant, email writer,
-          offline OCR, PDF Q&amp;A, and <strong>7-day auto-delete</strong>.
+          Meet <strong>Seetal</strong> — powered by <strong>Qwen2.5 1.5B Instruct</strong> as the single default local model (~1.5 GB, 4K context),
+          with <strong>hybrid offline RAG</strong> for PDF/DOCX/XLSX/PPTX/TXT/CSV, layout-aware OCR, complete code auto-continuation,
+          rolling conversation memory, and <strong>7-day auto-delete</strong>.
         </p>
 
         <div class="hero-cta">
@@ -134,7 +138,7 @@
         </div>
 
         <p id="heroApkMeta" class="hero-note">
-          Android 7.0+ · 64-bit ARM · 3–4 GB+ RAM · ~69 MB APK
+          Android 7.0+ (API 24) · 64-bit ARM · 5 GB min · 6 GB+ recommended RAM · ~69 MB APK (+1.5 GB model)
         </p>
         <p id="downloadStatusNote" class="download-status" role="status" aria-live="polite" hidden></p>
       </div>
@@ -142,71 +146,83 @@
 
     <!-- Features -->
     <section id="features" class="section">
-      <h2>Everything runs locally on your phone</h2>
-      <div class="grid">
+      <h2>What's Upgraded in v1.2</h2>
+      <div class="grid grid-features">
         <article class="card">
-          <h3>Seetal Smart Q&amp;A (v1.1)</h3>
-          <p>Fresh context on every new question, repetition-loop guard, natural English/Hinglish/Hindi chat, exact math &amp; logic, and teachable rules via Memory.</p>
+          <h3>Qwen2.5 1.5B Instruct (Default)</h3>
+          <p>Single streamlined default downloadable model (~1.5 GB Q8, 4K context). Better instruction following, natural English/Hinglish/Hindi chat, rolling user-fact memory, and 4-tier confidence gating.</p>
         </article>
         <article class="card">
-          <h3>Foreground-Only Quick Facts</h3>
-          <p>Zero background internet usage. When the app is open and online, Seetal fetches tiny relevance-checked facts (~1–5 KB) only when needed.</p>
+          <h3>Hybrid Local RAG &amp; Office Docs</h3>
+          <p>Offline vector + BM25 + bilingual concept search with relevance gating across <strong>PDF (incl. scanned &amp; mixed OCR), DOCX, XLSX, PPTX, TXT/MD/LOG, and CSV/TSV</strong>.</p>
         </article>
         <article class="card">
-          <h3>Writing Mail + 15 AI Tools</h3>
-          <p>Document-based email writer, Coding Assistant (11 languages, single clean code block), Math Solver, Translator, Grammar, Study Notes, and more.</p>
+          <h3>Layout-Aware Offline OCR</h3>
+          <p>Extracts printed text, equations, and spatial Markdown tables from JPEG, PNG, and WEBP images via ML Kit OCR. Honestly flags diagrams and charts since Qwen2.5 1.5B Instruct is text-only.</p>
         </article>
         <article class="card">
-          <h3>Documents &amp; Image OCR</h3>
-          <p>Read PDF, DOCX, TXT, and CSV files locally and extract text from photos offline with ML Kit OCR. Unlimited questions with no daily cap.</p>
+          <h3>Complete Coding &amp; 15 AI Tools</h3>
+          <p>Auto-continuation for long code answers, static multi-language bracket/syntax validation, Writing Mail from documents, Math Solver, Translator, Grammar, and foreground-only quick facts (~1–5 KB).</p>
         </article>
       </div>
     </section>
 
-    <!-- Storage & 7-day auto-delete -->
+    <!-- Adaptive Tablet & Storage -->
     <section id="storage" class="section section-tinted">
-      <h2>Storage Optimized by Default</h2>
+      <h2>Built for Phones, Tablets &amp; Low Storage</h2>
       <div class="grid grid-3">
         <article class="card">
+          <h3>Adaptive Tablet Layout</h3>
+          <p>Permanent navigation drawer on wide tablets (≥840 dp), 3-column prompt grid on medium screens (≥600 dp), and comfortable max-width reading columns.</p>
+        </article>
+        <article class="card">
           <h3>7-Day Auto-Delete</h3>
-          <p>Chats, photos, and PDFs older than 7 days auto-delete on startup. You can switch to 14 days, 30 days, or Off inside Storage Management.</p>
+          <p>Chats, photos, and documents older than 7 days auto-delete on startup. Switch to 14 days, 30 days, or Off anytime in Storage Management.</p>
         </article>
         <article class="card">
-          <h3>Smart Compression</h3>
-          <p>Large photos (&gt;1.5 MB) and thumbnails are compressed automatically so gallery attachments don't bloat device storage.</p>
-        </article>
-        <article class="card">
-          <h3>Zero Orphan Leaks</h3>
-          <p>Deleting chats also cleans attached files and compacts the local database automatically while keeping your AI models safe.</p>
+          <h3>Smart Compression &amp; Cleanup</h3>
+          <p>Large photos (&gt;1.5 MB) compress automatically, orphaned attachments clean up on chat deletion, and local AI models stay protected.</p>
         </article>
       </div>
     </section>
 
-    <!-- Mobile Requirements -->
+    <!-- Device Requirements -->
     <section id="requirements" class="section">
-      <h2>Mobile Requirements</h2>
+      <h2>Phone &amp; Tablet Requirements</h2>
       <div class="req-table-wrap">
         <table class="req-table">
           <tbody>
+            <tr>
+              <th>Devices</th>
+              <td>Android phones &amp; tablets (adaptive layout for portrait, landscape &amp; wide screens)</td>
+            </tr>
             <tr>
               <th>Android Version</th>
               <td>Android 7.0 (API 24) or higher</td>
             </tr>
             <tr>
               <th>Processor</th>
-              <td>64-bit ARM (<code>arm64-v8a</code>) recommended</td>
+              <td>64-bit ARM (<code>arm64-v8a</code>)</td>
+            </tr>
+            <tr>
+              <th>Default AI Model</th>
+              <td><code>Qwen2.5 1.5B Instruct</code> (~1.5 GB Q8, 4K context, text-only + offline OCR for images)</td>
             </tr>
             <tr>
               <th>RAM</th>
-              <td>3–4 GB for default <code>Qwen3 0.6B Fast</code> · 6 GB+ for <code>Qwen2.5 1.5B</code> · 8–12 GB for Vision models</td>
+              <td>5 GB minimum · <strong>6 GB+ recommended</strong> for smooth local inference</td>
             </tr>
             <tr>
               <th>Free Storage</th>
-              <td>~550 MB free (~69 MB APK + 331 MB starter model + headroom)</td>
+              <td>~2.0 GB free (~69 MB APK + ~1.5 GB Qwen2.5 1.5B Instruct model + headroom)</td>
+            </tr>
+            <tr>
+              <th>Documents &amp; Images</th>
+              <td>PDF (incl. scanned/mixed OCR), DOCX, XLSX, PPTX, TXT/MD/LOG, CSV/TSV · JPEG, PNG, WEBP</td>
             </tr>
             <tr>
               <th>Internet</th>
-              <td>Zero background usage — optional quick facts only while open, plus first-time model download</td>
+              <td>Zero background usage — first-time model download + optional foreground-only quick facts (~1–5 KB)</td>
             </tr>
           </tbody>
         </table>
@@ -215,7 +231,7 @@
 
     <!-- Install Steps -->
     <section id="install" class="section section-tinted">
-      <h2>How to Install on Android Phone</h2>
+      <h2>How to Install on Android Phone or Tablet</h2>
       <ol class="steps">
         <li>
           <strong>Open Menu or tap Download</strong>
@@ -226,8 +242,8 @@
           <span>When Android asks, allow your browser or Files app to <em>Install unknown apps</em>.</span>
         </li>
         <li>
-          <strong>Install &amp; open Personal AI</strong>
-          <span>Tap the downloaded <code>personal-ai.apk</code> file to install. On first launch with internet, the lightweight local starter model sets up automatically.</span>
+          <strong>Install &amp; download Qwen2.5 1.5B Instruct</strong>
+          <span>Tap the downloaded <code>personal-ai.apk</code> file to install. On first launch with Wi-Fi, open <strong>Models</strong> to download the single default local model (<code>Qwen2.5 1.5B Instruct</code>, ~1.5 GB).</span>
         </li>
       </ol>
       <div class="inline-actions">
@@ -238,14 +254,14 @@
   </main>
 
   <footer class="footer">
-    <p>Personal AI (Seetal v1.1) · Local-first Android Assistant · Deployed for Android, GitHub &amp; Vercel</p>
+    <p>Personal AI (Seetal v1.2) · Qwen2.5 1.5B Instruct · Updated for Mobile, Tablet, GitHub &amp; Vercel</p>
   </footer>
 
   <!-- Download Info / Fallback Modal -->
   <div id="downloadModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="downloadModalTitle" hidden>
     <div class="modal-card">
       <h3 id="downloadModalTitle">Downloading Personal AI (.apk)</h3>
-      <p id="downloadModalBody">Your download (~69 MB Android 64-bit APK) has started. After it finishes, tap personal-ai.apk and allow "Install unknown apps" if asked.</p>
+      <p id="downloadModalBody">Your download (~69 MB Android Phone &amp; Tablet 64-bit APK) has started. After it finishes, tap personal-ai.apk and allow "Install unknown apps" if asked.</p>
       <p class="modal-hint">Tip: If download fails inside WhatsApp, Telegram, or an in-app browser, tap <strong>⋮ → Open in Chrome</strong>.</p>
       <div class="modal-actions">
         <a id="modalDirectLink" class="btn btn-primary" href="./downloads/personal-ai.apk" download="personal-ai.apk">Download Again</a>

@@ -3,12 +3,14 @@
  */
 window.PERSONAL_AI_CONFIG = {
   appName: "Personal AI",
-  version: "1.1",
+  version: "1.2",
   apkFileName: "personal-ai.apk",
-  apkSizeLabel: "~69 MB APK (Android 64-bit) · +331 MB starter model",
+  apkSizeLabel: "~69 MB APK (arm64-v8a) · +1.5 GB Qwen2.5 1.5B Instruct",
+  defaultModel: "Qwen2.5 1.5B Instruct (~1.5 GB Q8, 4K context, text-only + offline OCR)",
+  supportedDevices: "Android Phones & Tablets",
   minAndroid: "Android 7.0+ (API 24)",
-  minRam: "3–4 GB RAM (6 GB+ recommended for Qwen2.5 1.5B)",
-  freeStorage: "~550 MB free space (starter model)",
+  minRam: "5 GB min · 6 GB+ recommended RAM",
+  freeStorage: "~2.0 GB free space",
   githubRepo: "prashantgupta9258/Personal-AI",
   // Direct APK hosted inside web/downloads/personal-ai.apk (assembled from apk-parts/)
   // so downloads work immediately on Vercel & GitHub Pages even if the GitHub repo is private.
