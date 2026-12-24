@@ -62,6 +62,14 @@
       (cfg.apkSizeLabel || "~68 MB APK (+2.3 GB model)");
   }
 
+  const footerText = document.querySelector(".footer p");
+  if (footerText && cfg.version) {
+    footerText.textContent =
+      "Personal AI (Seetal v" +
+      cfg.version +
+      ") · Gemma 4 E2B / E4B Instruct · Updated for Mobile, Tablet, GitHub & Vercel";
+  }
+
   const statusNote = document.getElementById("downloadStatusNote");
 
   function updateStatusNote(message, kind) {

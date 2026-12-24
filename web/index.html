@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0F172A" />
-  <meta name="description" content="Download Personal AI (Seetal v1.4.1) for Android phones and tablets — LiteRT-LM 0.21.0, Gemma 4 E2B Instruct default offline Vision + Text model (auto-download), optional Gemma 4 E4B Instruct upgrade, hybrid local RAG (PDF/DOCX/XLSX/PPTX/TXT/CSV), layout-aware OCR, complete coding auto-continuation, and 7-day auto-delete." />
+  <meta name="description" content="Download Personal AI (Seetal v1.4.1) for Android phones and tablets — LiteRT-LM 0.21.0, Gemma 4 E2B Instruct default offline Vision + Text model, optional Gemma 4 E4B Instruct upgrade, hybrid local RAG with SHA-256 duplicate detection, fixed C++/OOP code loop handling, code security warnings, and 7-day auto-delete." />
   <title>Personal AI (Seetal v1.4.1) — Download for Android Phone &amp; Tablet</title>
   <link rel="icon" href="./favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" sizes="64x64" href="./assets/favicon.png" />
@@ -125,9 +125,9 @@
         </div>
         <h1>Personal AI for your Android phone &amp; tablet.</h1>
         <p class="hero-subtitle">
-          Meet <strong>Seetal</strong> — powered by <strong>Gemma 4 E2B Instruct</strong> as the default auto-download local model (~2.3 GB, Vision + Text)
-          with optional <strong>Gemma 4 E4B Instruct</strong> (~3.25 GB) upgrade, <strong>hybrid offline RAG</strong> for PDF/DOCX/XLSX/PPTX/TXT/CSV,
-          layout-aware OCR, complete code auto-continuation, and <strong>7-day auto-delete</strong>.
+          Meet <strong>Seetal (v1.4.1)</strong> — powered by <strong>Gemma 4 E2B Instruct</strong> as the default auto-download local model (~2.3 GB, Vision + Text)
+          with optional <strong>Gemma 4 E4B Instruct</strong> (~3.25 GB) upgrade, <strong>hybrid offline RAG</strong> with SHA-256 duplicate detection,
+          hardened PDF/DOCX/XLSX/PPTX/TXT/CSV parsing, improved C++/OOP code generation, and <strong>7-day auto-delete</strong>.
         </p>
 
         <div class="hero-cta">
@@ -165,6 +165,14 @@
           <h3>Smarter Coding, Honesty &amp; 15 AI Tools</h3>
           <p>Fixed C++/OOP boilerplate loop rejection with prefix salvage, static syntax &amp; security warnings (incl. Go, Rust, SQL, HTML, PHP), bilingual follow-up context, fabricated confidence % scrubbing, Writing Mail, and Math Solver.</p>
         </article>
+      </div>
+      <div class="card" style="margin-top: 20px;">
+        <h3>Latest Release Notes</h3>
+        <p style="margin-top: 8px;">
+          <strong>v1.4.1 (Current · Build 6):</strong> Fixed false-positive <em>"got stuck repeating itself"</em> rejection on valid multi-method C++/Java/Python OOP programs with repeated divider or I/O lines, and added clean code prefix salvaging if a trailing loop occurs.<br />
+          <strong>v1.4 (Build 5):</strong> Hardened file safety (100 MB cap, path sanitization, ZIP entry-flood guards), added SHA-256 duplicate document detection, fixed <code>LocalVectorIndex</code> bounds + bilingual concept clusters, added follow-up language inheritance, fabricated confidence % scrubbing, multi-part completeness checks, and read-only code security warnings.<br />
+          <strong>v1.3.1 (Build 4):</strong> Upgraded to <code>LiteRT-LM 0.21.0</code> to fix Gemma 4 external weights loading (<code>tf_lite_embedder</code>) across Chat and all 15 AI Tools.
+        </p>
       </div>
     </section>
 
