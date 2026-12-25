@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.data.ai.LocalEngineRegistry
 import com.example.data.connectivity.ConnectivityStatus
 import com.example.domain.model.Attachment
 import com.example.domain.model.AttachmentType
@@ -165,11 +166,15 @@ fun ChatScreen(
           modifier = Modifier.size(16.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
+        val modelSupportsVision = LocalEngineRegistry.findById(engineStatus.activeModelId).supportsVision
         Text(
-          text = if (hasLoadedModel) {
-            "${engineStatus.activeModelName} is text-only — images are read using offline OCR."
-          } else {
-            "Download Gemma 4 E2B Instruct in AI Models for Vision + Text, or tap any image to run offline OCR."
+          text = when {
+            hasLoadedModel && modelSupportsVision ->
+              "${engineStatus.activeModelName} Vision activates automatically when you send — offline OCR is also ready."
+            hasLoadedModel ->
+              "${engineStatus.activeModelName} is text-only — images are read using offline OCR."
+            else ->
+              "Download Gemma 4 E2B Instruct in AI Models for Vision + Text, or tap any image to run offline OCR."
           },
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,

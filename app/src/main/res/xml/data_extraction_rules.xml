@@ -2,6 +2,7 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="personal_ai_gmail_secure_store.xml" />
+        <exclude domain="sharedpref" path="personal_ai_install_state.xml" />
         <exclude domain="file" path="models/" />
         <exclude domain="file" path="vision_cache/" />
         <exclude domain="file" path="email_attachments/" />
@@ -9,6 +10,7 @@
     <device-transfer>
         <!-- Device-bound Android Keystore keys cannot transfer across devices -->
         <exclude domain="sharedpref" path="personal_ai_gmail_secure_store.xml" />
+        <exclude domain="sharedpref" path="personal_ai_install_state.xml" />
         <exclude domain="file" path="models/" />
         <exclude domain="file" path="vision_cache/" />
     </device-transfer>

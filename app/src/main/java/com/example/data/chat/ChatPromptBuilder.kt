@@ -751,6 +751,17 @@ object ChatPromptBuilder {
     return null
   }
 
+  private val COMPLEX_CODING_REGEX = Regex(
+    """\b(dijkstra|bellman|floyd|kruskal|prim|tarjan|topological|knapsack|backtracking|branch\s+and\s+bound|dynamic\s+programming|dp|segment\s+tree|fenwick|binary\s+indexed\s+tree|avl|red[- ]black|b[- ]tree|trie|lru\s+cache|lfu\s+cache|thread[- ]pool|threadpool|concurrency|multithread|multi[- ]thread|mutex|semaphore|deadlock|rate\s+limiter|system\s+design|architecture|clean\s+architecture|mvvm|microservice|rest\s+api|graphql|websocket|serializer|parser|lexer|compiler|interpreter|state\s+machine|jetpack\s+compose|coroutines|retrofit|room|multi[- ]?class|multiple\s+(?:files|classes|modules)|end[- ]to[- ]end|from\s+scratch|production[- ]grade|production\s+ready|full\s+(?:app|code|program|implementation|project|solution)|complete\s+(?:app|implementation|project|system)|advanced|complex|long\s+code|hard\s+(?:code|coding|problem)|high[- ]level|lamba|bada|optimized)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+
+  fun isComplexOrLongCodingRequest(prompt: String): Boolean {
+    val clean = prompt.trim()
+    if (clean.isEmpty()) return false
+    return COMPLEX_CODING_REGEX.containsMatchIn(clean) || clean.length >= 220
+  }
+
   fun normalizePromptForModel(prompt: String, taskKind: ChatTaskKind): String {
     val clean = prompt.trim()
     if (taskKind != ChatTaskKind.CODING) return clean
@@ -848,10 +859,23 @@ object ChatPromptBuilder {
       append(rawModelPrompt)
     }
 
-    val safeMaxCap = if (modelContextWindow <= 1536) 960 else 1536
+    val isComplexCoding = taskKind == ChatTaskKind.CODING &&
+      isComplexOrLongCodingRequest(analysis.normalizedQuestion)
+
+    val safeMaxCap = when {
+      modelContextWindow <= 1536 -> 960
+      modelContextWindow >= 4096 && isComplexCoding -> 3072
+      modelContextWindow >= 4096 -> 2048
+      isComplexCoding -> 2048
+      else -> 1536
+    }
     val desiredOutputTokens = when (taskKind) {
       ChatTaskKind.CODING ->
-        userMaxOutputTokens.coerceAtLeast(if (modelContextWindow <= 1536) 900 else 1280).coerceAtMost(safeMaxCap)
+        if (isComplexCoding) {
+          userMaxOutputTokens.coerceAtLeast(if (modelContextWindow <= 1536) 960 else 2048).coerceAtMost(safeMaxCap)
+        } else {
+          userMaxOutputTokens.coerceAtLeast(if (modelContextWindow <= 1536) 900 else 1280).coerceAtMost(safeMaxCap)
+        }
       ChatTaskKind.LETTER_OR_EMAIL, ChatTaskKind.WRITING ->
         userMaxOutputTokens.coerceAtLeast(if (modelContextWindow <= 1536) 560 else 800).coerceAtMost(safeMaxCap)
       ChatTaskKind.GENERAL -> when (analysis.answerFormat) {
@@ -882,10 +906,16 @@ object ChatPromptBuilder {
         val detectedLang = detectProgrammingLanguage(analysis.normalizedQuestion)
           ?: if (isFollowUp) detectProgrammingLanguage(followUp.previousUserQuestion) else null
         buildString {
-          append("You are $ASSISTANT_NAME, an expert coding assistant.")
-          append(if (detectedLang != null) " Write in $detectedLang." else " Use C or Python.")
-          append(" \"WAP\" means \"Write a Program\".")
-          append(" Output ONLY ONE COMPLETE, runnable program inside one ``` fenced code block from start to final closing brace/fence. Never use placeholders like '// ...' or leave code unfinished. Put a brief 2-line explanation after closing ```.")
+          append("You are $ASSISTANT_NAME, an expert senior software engineer.")
+          if (isComplexCoding) {
+            append(if (detectedLang != null) " Write complete, production-quality $detectedLang code." else " Choose the best suited language (Python, C++, Kotlin, or TypeScript) and write complete code.")
+            append(" \"WAP\" means \"Write a Program\".")
+            append(" Handle all classes, edge cases, and helper functions inside properly closed ``` fenced code blocks without placeholders (`// ...`, `# TODO`) or truncated logic. After code, summarize time/space complexity and key design notes.")
+          } else {
+            append(if (detectedLang != null) " Write in $detectedLang." else " Use C or Python.")
+            append(" \"WAP\" means \"Write a Program\".")
+            append(" Output ONLY ONE COMPLETE, runnable program inside one ``` fenced code block from start to final closing brace/fence. Never use placeholders like '// ...' or leave code unfinished. Put a brief 2-line explanation after closing ```.")
+          }
           if (isHinglish) append(" Explain in simple Hinglish.")
         }
       }

@@ -39,6 +39,7 @@ class SettingsRepository(private val context: Context) {
     val STARTER_MODEL_SETUP_DONE = booleanPreferencesKey("starter_model_auto_setup_done")
     val AUTO_DELETE_DAYS = intPreferencesKey("auto_delete_days")
     val ONLINE_QUICK_FACTS = booleanPreferencesKey("online_quick_facts_enabled")
+    val ACTIVE_CONVERSATION_ID = stringPreferencesKey("active_conversation_id")
   }
 
   val settings: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -56,8 +57,8 @@ class SettingsRepository(private val context: Context) {
       sendWithEnter = prefs[Keys.SEND_WITH_ENTER] ?: true,
       showTimestamps = prefs[Keys.SHOW_TIMESTAMPS] ?: true,
       temperature = (prefs[Keys.TEMPERATURE] ?: 0.5f).coerceIn(0.0f, 1.5f),
-      maxOutputTokens = (prefs[Keys.MAX_OUTPUT_TOKENS] ?: 768).coerceIn(128, 2048),
-      contextLength = (prefs[Keys.CONTEXT_LENGTH] ?: 2048).coerceIn(1024, 4096),
+      maxOutputTokens = (prefs[Keys.MAX_OUTPUT_TOKENS] ?: 1024).coerceIn(128, 4096),
+      contextLength = (prefs[Keys.CONTEXT_LENGTH] ?: 4096).coerceIn(1024, 8192),
       preferGpuBackend = prefs[Keys.PREFER_GPU] ?: true,
       longTermMemoryEnabled = prefs[Keys.LONG_TERM_MEMORY] ?: true,
       autoDeleteDays = (prefs[Keys.AUTO_DELETE_DAYS] ?: 7).coerceIn(0, 365),
@@ -106,11 +107,11 @@ class SettingsRepository(private val context: Context) {
   }
 
   suspend fun setMaxOutputTokens(tokens: Int) {
-    context.settingsDataStore.edit { it[Keys.MAX_OUTPUT_TOKENS] = tokens.coerceIn(128, 2048) }
+    context.settingsDataStore.edit { it[Keys.MAX_OUTPUT_TOKENS] = tokens.coerceIn(128, 4096) }
   }
 
   suspend fun setContextLength(tokens: Int) {
-    context.settingsDataStore.edit { it[Keys.CONTEXT_LENGTH] = tokens.coerceIn(1024, 4096) }
+    context.settingsDataStore.edit { it[Keys.CONTEXT_LENGTH] = tokens.coerceIn(1024, 8192) }
   }
 
   suspend fun setPreferGpuBackend(enabled: Boolean) {
@@ -121,11 +122,22 @@ class SettingsRepository(private val context: Context) {
     context.settingsDataStore.edit { it[Keys.LONG_TERM_MEMORY] = enabled }
   }
 
+  private val installPrefs by lazy {
+    context.getSharedPreferences(INSTALL_STATE_PREFS, Context.MODE_PRIVATE)
+  }
+
   suspend fun isStarterModelSetupDone(): Boolean =
     context.settingsDataStore.data.first()[Keys.STARTER_MODEL_SETUP_DONE] ?: false
 
   suspend fun setStarterModelSetupDone(done: Boolean) {
     context.settingsDataStore.edit { it[Keys.STARTER_MODEL_SETUP_DONE] = done }
+  }
+
+  fun isStarterDownloadSuppressed(): Boolean =
+    installPrefs.getBoolean(KEY_STARTER_DOWNLOAD_SUPPRESSED, false)
+
+  fun setStarterDownloadSuppressed(suppressed: Boolean) {
+    installPrefs.edit().putBoolean(KEY_STARTER_DOWNLOAD_SUPPRESSED, suppressed).apply()
   }
 
   suspend fun setAutoDeleteDays(days: Int) {
@@ -136,7 +148,26 @@ class SettingsRepository(private val context: Context) {
     context.settingsDataStore.edit { it[Keys.ONLINE_QUICK_FACTS] = enabled }
   }
 
+  suspend fun getActiveConversationId(): String? =
+    context.settingsDataStore.data.first()[Keys.ACTIVE_CONVERSATION_ID]?.takeIf { it.isNotBlank() }
+
+  suspend fun setActiveConversationId(conversationId: String?) {
+    context.settingsDataStore.edit { prefs ->
+      if (conversationId.isNullOrBlank()) {
+        prefs.remove(Keys.ACTIVE_CONVERSATION_ID)
+      } else {
+        prefs[Keys.ACTIVE_CONVERSATION_ID] = conversationId
+      }
+    }
+  }
+
   suspend fun resetDefaults() {
     context.settingsDataStore.edit { it.clear() }
+    installPrefs.edit().clear().apply()
+  }
+
+  companion object {
+    const val INSTALL_STATE_PREFS = "personal_ai_install_state"
+    private const val KEY_STARTER_DOWNLOAD_SUPPRESSED = "starter_download_suppressed"
   }
 }

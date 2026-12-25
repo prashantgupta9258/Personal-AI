@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +21,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
@@ -34,7 +36,8 @@ class ModelDownloadManager(
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val client = OkHttpClient.Builder()
     .connectTimeout(30, TimeUnit.SECONDS)
-    .readTimeout(60, TimeUnit.SECONDS)
+    .readTimeout(45, TimeUnit.SECONDS)
+    .retryOnConnectionFailure(true)
     .followRedirects(true)
     .followSslRedirects(true)
     .build()
@@ -48,7 +51,9 @@ class ModelDownloadManager(
   val totalStorageBytes: StateFlow<Long> = _totalStorageBytes.asStateFlow()
 
   init {
-    refreshLocalFiles()
+    scope.launch {
+      refreshLocalFiles()
+    }
   }
 
   private fun modelsDir(): File = File(context.filesDir, "models").apply {
@@ -66,6 +71,7 @@ class ModelDownloadManager(
   fun isModelDownloaded(modelId: String): Boolean =
     _states.value[modelId]?.state == ModelInstallStatus.DOWNLOADED
 
+  @Synchronized
   fun refreshLocalFiles() {
     val dir = modelsDir()
     val updated = mutableMapOf<String, ModelDownloadInfo>()
@@ -254,139 +260,172 @@ class ModelDownloadManager(
     }
 
     val job = scope.launch {
+      var attempt = 0
+      val maxAutoRetries = 3
+      var lastError: Throwable? = null
       try {
-        val resumeOffset = if (partFile.exists()) partFile.length() else 0L
-        val requestBuilder = Request.Builder().url(model.downloadUrl)
-        if (resumeOffset > 0L) {
-          requestBuilder.addHeader("Range", "bytes=$resumeOffset-")
-        }
-
-        updateState(model.id) {
-          ModelDownloadInfo(
-            state = ModelInstallStatus.DOWNLOADING,
-            downloadedBytes = resumeOffset,
-            totalBytes = model.expectedSizeBytes,
-          )
-        }
-
-        client.newCall(requestBuilder.build()).execute().use { response ->
-          if (!response.isSuccessful) {
-            val message = when (response.code) {
-              401, 403 -> "Access denied by model host (HTTP ${response.code})."
-              404 -> "Model file not found at source URL (HTTP 404)."
-              416 -> {
-                // Range not satisfiable — restart cleanly
-                partFile.delete()
-                "Download state was out of sync. Tap Resume to restart cleanly."
-              }
-              else -> "Server returned HTTP ${response.code}. Check internet and retry."
+        while (attempt <= maxAutoRetries && isActive) {
+          try {
+            val resumeOffset = if (partFile.exists()) partFile.length() else 0L
+            val requestBuilder = Request.Builder().url(model.downloadUrl)
+            if (resumeOffset > 0L) {
+              requestBuilder.addHeader("Range", "bytes=$resumeOffset-")
             }
+
             updateState(model.id) {
-              it.copy(state = ModelInstallStatus.FAILED, errorMessage = message)
+              ModelDownloadInfo(
+                state = ModelInstallStatus.DOWNLOADING,
+                downloadedBytes = resumeOffset,
+                totalBytes = model.expectedSizeBytes,
+              )
             }
-            onResult(Result.failure(IllegalStateException(message)))
-            return@launch
-          }
 
-          val isPartialResponse = response.code == 206 && resumeOffset > 0L
-          val body = response.body ?: error("Empty response body from model host.")
-          val contentLength = body.contentLength()
-          val totalBytes = when {
-            isPartialResponse && contentLength > 0L -> resumeOffset + contentLength
-            contentLength > 0L -> contentLength
-            else -> model.expectedSizeBytes
-          }
-          var downloaded = if (isPartialResponse) resumeOffset else 0L
-
-          FileOutputStream(partFile, isPartialResponse).use { output ->
-            body.byteStream().use { input ->
-              val buffer = ByteArray(64 * 1024)
-              var lastEmitTime = System.currentTimeMillis()
-              var bytesSinceEmit = 0L
-
-              while (isActive) {
-                val read = input.read(buffer)
-                if (read == -1) break
-                output.write(buffer, 0, read)
-                downloaded += read
-                bytesSinceEmit += read
-
-                val now = System.currentTimeMillis()
-                val delta = now - lastEmitTime
-                if (delta >= 250L) {
-                  val speed = (bytesSinceEmit * 1000L) / delta.coerceAtLeast(1L)
-                  updateState(model.id) {
-                    ModelDownloadInfo(
-                      state = ModelInstallStatus.DOWNLOADING,
-                      downloadedBytes = downloaded,
-                      totalBytes = totalBytes,
-                      speedBytesPerSec = speed,
-                    )
+            client.newCall(requestBuilder.build()).execute().use { response ->
+              if (!response.isSuccessful) {
+                val isTransientHttp = response.code in setOf(408, 429, 500, 502, 503, 504)
+                if (response.code == 416 && partFile.exists() && attempt < maxAutoRetries) {
+                  partFile.delete()
+                  attempt++
+                  delay(1000L)
+                  return@use
+                }
+                if (isTransientHttp && attempt < maxAutoRetries) {
+                  attempt++
+                  delay(1500L * attempt)
+                  return@use
+                }
+                val message = when (response.code) {
+                  401, 403 -> "Access denied by model host (HTTP ${response.code})."
+                  404 -> "Model file not found at source URL (HTTP 404)."
+                  416 -> {
+                    partFile.delete()
+                    "Download state was out of sync. Tap Resume to restart cleanly."
                   }
-                  lastEmitTime = now
-                  bytesSinceEmit = 0L
+                  else -> "Server returned HTTP ${response.code}. Check internet and retry."
+                }
+                updateState(model.id) {
+                  it.copy(state = ModelInstallStatus.FAILED, errorMessage = message)
+                }
+                onResult(Result.failure(IllegalStateException(message)))
+                return@launch
+              }
+
+              val isPartialResponse = response.code == 206 && resumeOffset > 0L
+              val body = response.body ?: error("Empty response body from model host.")
+              val contentLength = body.contentLength()
+              val totalBytes = when {
+                isPartialResponse && contentLength > 0L -> resumeOffset + contentLength
+                contentLength > 0L -> contentLength
+                else -> model.expectedSizeBytes
+              }
+              var downloaded = if (isPartialResponse) resumeOffset else 0L
+
+              FileOutputStream(partFile, isPartialResponse).use { output ->
+                body.byteStream().use { input ->
+                  val buffer = ByteArray(64 * 1024)
+                  var lastEmitTime = System.currentTimeMillis()
+                  var bytesSinceEmit = 0L
+
+                  while (isActive) {
+                    val read = input.read(buffer)
+                    if (read == -1) break
+                    output.write(buffer, 0, read)
+                    downloaded += read
+                    bytesSinceEmit += read
+
+                    val now = System.currentTimeMillis()
+                    val delta = now - lastEmitTime
+                    if (delta >= 250L) {
+                      val speed = (bytesSinceEmit * 1000L) / delta.coerceAtLeast(1L)
+                      updateState(model.id) {
+                        ModelDownloadInfo(
+                          state = ModelInstallStatus.DOWNLOADING,
+                          downloadedBytes = downloaded,
+                          totalBytes = totalBytes,
+                          speedBytesPerSec = speed,
+                        )
+                      }
+                      lastEmitTime = now
+                      bytesSinceEmit = 0L
+                    }
+                  }
+                  output.flush()
                 }
               }
-              output.flush()
+
+              if (!isActive) {
+                updateState(model.id) {
+                  ModelDownloadInfo(
+                    state = ModelInstallStatus.PAUSED,
+                    downloadedBytes = partFile.length(),
+                    totalBytes = totalBytes,
+                  )
+                }
+                refreshTotalStorage()
+                return@launch
+              }
+
+              // Verify integrity before moving into final path
+              updateState(model.id) {
+                it.copy(
+                  state = ModelInstallStatus.VERIFYING,
+                  downloadedBytes = partFile.length(),
+                  totalBytes = totalBytes,
+                  speedBytesPerSec = 0L,
+                )
+              }
+
+              val finalLength = partFile.length()
+              val matchesContentLength = contentLength <= 0L || abs(finalLength - totalBytes) <= 1024L
+              val matchesExpected = verifySizeRoughly(finalLength, model.expectedSizeBytes)
+
+              if (!matchesContentLength || !matchesExpected) {
+                updateState(model.id) {
+                  ModelDownloadInfo(
+                    state = ModelInstallStatus.CORRUPTED,
+                    downloadedBytes = finalLength,
+                    totalBytes = model.expectedSizeBytes,
+                    errorMessage = "Downloaded file failed size verification. Delete and try again.",
+                  )
+                }
+                refreshTotalStorage()
+                onResult(Result.failure(IllegalStateException("Model integrity check failed.")))
+                return@launch
+              }
+
+              if (finalFile.exists()) finalFile.delete()
+              val renamed = partFile.renameTo(finalFile)
+              if (!renamed) {
+                error("Unable to finalize downloaded model file on disk.")
+              }
+
+              updateState(model.id) {
+                ModelDownloadInfo(
+                  state = ModelInstallStatus.DOWNLOADED,
+                  downloadedBytes = finalFile.length(),
+                  totalBytes = finalFile.length(),
+                  localPath = finalFile.absolutePath,
+                )
+              }
+              refreshTotalStorage()
+              onResult(Result.success(finalFile.absolutePath))
+              return@launch
+            }
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: IOException) {
+            lastError = e
+            if (!isActive) throw CancellationException("Cancelled")
+            attempt++
+            if (attempt <= maxAutoRetries) {
+              delay(1500L * attempt)
+            } else {
+              throw e
             }
           }
-
-          if (!isActive) {
-            updateState(model.id) {
-              ModelDownloadInfo(
-                state = ModelInstallStatus.PAUSED,
-                downloadedBytes = partFile.length(),
-                totalBytes = totalBytes,
-              )
-            }
-            refreshTotalStorage()
-            return@launch
-          }
-
-          // Verify integrity before moving into final path
-          updateState(model.id) {
-            it.copy(
-              state = ModelInstallStatus.VERIFYING,
-              downloadedBytes = partFile.length(),
-              totalBytes = totalBytes,
-              speedBytesPerSec = 0L,
-            )
-          }
-
-          val finalLength = partFile.length()
-          val matchesContentLength = contentLength <= 0L || abs(finalLength - totalBytes) <= 1024L
-          val matchesExpected = verifySizeRoughly(finalLength, model.expectedSizeBytes)
-
-          if (!matchesContentLength || !matchesExpected) {
-            updateState(model.id) {
-              ModelDownloadInfo(
-                state = ModelInstallStatus.CORRUPTED,
-                downloadedBytes = finalLength,
-                totalBytes = model.expectedSizeBytes,
-                errorMessage = "Downloaded file failed size verification. Delete and try again.",
-              )
-            }
-            refreshTotalStorage()
-            onResult(Result.failure(IllegalStateException("Model integrity check failed.")))
-            return@launch
-          }
-
-          if (finalFile.exists()) finalFile.delete()
-          val renamed = partFile.renameTo(finalFile)
-          if (!renamed) {
-            error("Unable to finalize downloaded model file on disk.")
-          }
-
-          updateState(model.id) {
-            ModelDownloadInfo(
-              state = ModelInstallStatus.DOWNLOADED,
-              downloadedBytes = finalFile.length(),
-              totalBytes = finalFile.length(),
-              localPath = finalFile.absolutePath,
-            )
-          }
-          refreshTotalStorage()
-          onResult(Result.success(finalFile.absolutePath))
+        }
+        if (lastError != null) {
+          throw lastError
         }
       } catch (_: CancellationException) {
         updateState(model.id) {
@@ -397,7 +436,7 @@ class ModelDownloadManager(
           )
         }
         refreshTotalStorage()
-      } catch (e: Exception) {
+      } catch (e: Throwable) {
         val msg = e.message ?: "Network interrupted while downloading."
         updateState(model.id) {
           ModelDownloadInfo(

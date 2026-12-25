@@ -93,6 +93,21 @@ private val CODE_KEYWORDS = setOf(
   "AND", "OR", "NOT", "NULL", "AS", "ON", "DISTINCT", "PRIMARY", "KEY",
 )
 
+private val CODE_COMMENT_REGEX = Regex("""(//[^\n]*|#[^\n]*)""")
+private val CODE_STRING_REGEX = Regex(""""([^"\\]|\\.)*"|'([^'\\]|\\.)*'""")
+private val CODE_ANNOTATION_REGEX = Regex("""@[A-Za-z_][A-Za-z0-9_]*""")
+private val CODE_NUMBER_REGEX = Regex("""\b\d+(\.\d+)?[fFLl]?\b""")
+private val CODE_WORD_REGEX = Regex("""\b[A-Za-z_][A-Za-z0-9_]*\b""")
+private val CODE_HIGHLIGHT_PATTERNS = listOf(
+  CODE_COMMENT_REGEX to SpanStyle(color = SyntaxComment, fontStyle = FontStyle.Italic),
+  CODE_STRING_REGEX to SpanStyle(color = SyntaxString),
+  CODE_ANNOTATION_REGEX to SpanStyle(color = SyntaxAnnotation),
+  CODE_NUMBER_REGEX to SpanStyle(color = SyntaxNumber),
+)
+private val MATH_FRAC_REGEX = Regex("""\\frac\{([^}]*)\}\{([^}]*)\}""")
+private val TABLE_SEPARATOR_REGEX = Regex("""^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$""")
+private val NUMBERED_LIST_REGEX = Regex("""^\d+\.\s+""")
+
 /**
  * Rich native Markdown renderer supporting:
  * - Headings (# / ## / ###)
@@ -390,26 +405,18 @@ private fun MathBlockCard(
 private fun highlightCode(code: String): AnnotatedString = buildAnnotatedString {
   append(code)
   addStyle(SpanStyle(color = CodeBlockTextDark), 0, code.length)
+  if (code.length > 6000) {
+    return@buildAnnotatedString
+  }
 
-  val patterns = listOf(
-    // Single-line comments (// and #)
-    Regex("(//[^\\n]*|#[^\\n]*)") to SpanStyle(color = SyntaxComment, fontStyle = FontStyle.Italic),
-    // Strings
-    Regex("\"([^\"\\\\]|\\\\.)*\"|'([^'\\\\]|\\\\.)*'") to SpanStyle(color = SyntaxString),
-    // Annotations (@Entity, @Composable, etc.)
-    Regex("@[A-Za-z_][A-Za-z0-9_]*") to SpanStyle(color = SyntaxAnnotation),
-    // Numbers
-    Regex("\\b\\d+(\\.\\d+)?[fFLl]?\\b") to SpanStyle(color = SyntaxNumber),
-  )
-
-  patterns.forEach { (regex, style) ->
+  CODE_HIGHLIGHT_PATTERNS.forEach { (regex, style) ->
     regex.findAll(code).forEach { match ->
       addStyle(style, match.range.first, match.range.last + 1)
     }
   }
 
   // Keywords (skipping matches already inside strings/comments conservatively via word regex)
-  Regex("\\b[A-Za-z_][A-Za-z0-9_]*\\b").findAll(code).forEach { match ->
+  CODE_WORD_REGEX.findAll(code).forEach { match ->
     val word = match.value
     if (word in CODE_KEYWORDS) {
       addStyle(SpanStyle(color = SyntaxKeyword, fontWeight = FontWeight.Medium), match.range.first, match.range.last + 1)
@@ -430,7 +437,7 @@ private fun formatMathSymbols(raw: String): String {
     "^2" to "²", "^3" to "³",
   )
   replacements.forEach { (k, v) -> s = s.replace(k, v) }
-  s = Regex("\\\\frac\\{([^}]*)\\}\\{([^}]*)\\}").replace(s) { m ->
+  s = MATH_FRAC_REGEX.replace(s) { m ->
     "(${m.groupValues[1]} / ${m.groupValues[2]})"
   }
   s = s.replace("{", "").replace("}", "")
@@ -487,7 +494,7 @@ private fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
       }
       trimmed.contains("|") &&
         i + 1 < lines.size &&
-        Regex("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)+\\|?\\s*$").matches(lines[i + 1]) -> {
+        TABLE_SEPARATOR_REGEX.matches(lines[i + 1]) -> {
         flushParagraph()
         val headers = splitTableRow(line)
         i += 2 // skip separator line
@@ -519,7 +526,7 @@ private fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
         flushParagraph()
         result.add(MarkdownBlock.BulletItem("•", trimmed.drop(2).trim()))
       }
-      Regex("^\\d+\\.\\s+").containsMatchIn(trimmed) -> {
+      NUMBERED_LIST_REGEX.containsMatchIn(trimmed) -> {
         flushParagraph()
         val dot = trimmed.indexOf('.')
         val num = trimmed.substring(0, dot + 1)

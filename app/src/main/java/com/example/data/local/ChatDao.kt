@@ -168,6 +168,9 @@ interface ChatDao {
   @Query("SELECT * FROM messages WHERE id = :messageId LIMIT 1")
   suspend fun getMessageById(messageId: String): MessageEntity?
 
+  @Query("SELECT * FROM messages WHERE status = :status")
+  suspend fun getMessagesByStatus(status: String): List<MessageEntity>
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertMessage(entity: MessageEntity)
 

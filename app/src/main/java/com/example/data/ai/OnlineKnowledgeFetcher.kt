@@ -43,9 +43,9 @@ object OnlineKnowledgeFetcher {
 
   private val client: OkHttpClient by lazy {
     OkHttpClient.Builder()
-      .connectTimeout(4, TimeUnit.SECONDS)
-      .readTimeout(5, TimeUnit.SECONDS)
-      .callTimeout(7, TimeUnit.SECONDS)
+      .connectTimeout(2, TimeUnit.SECONDS)
+      .readTimeout(2500, TimeUnit.MILLISECONDS)
+      .callTimeout(3500, TimeUnit.MILLISECONDS)
       .retryOnConnectionFailure(false)
       .build()
   }

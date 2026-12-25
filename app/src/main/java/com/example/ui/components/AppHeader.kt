@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.connectivity.ConnectivityStatus
 import com.example.domain.model.EngineStatus
+import com.example.domain.model.ModelDownloadInfo
 
 @Composable
 fun AppHeader(
@@ -44,6 +45,7 @@ fun AppHeader(
   showSettingsShortcut: Boolean = true,
   showModelStatus: Boolean = true,
   showDivider: Boolean = true,
+  activeDownloadInfo: ModelDownloadInfo? = null,
 ) {
   Column(
     modifier = modifier
@@ -113,6 +115,7 @@ fun AppHeader(
           connectivity = connectivity,
           onClick = onModelStatusClick,
           compact = true,
+          activeDownloadInfo = activeDownloadInfo,
         )
       }
 

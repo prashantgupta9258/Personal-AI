@@ -445,6 +445,7 @@ fun PersonalAiApp(viewModel: PersonalAiViewModel) {
             showModelStatus = currentRoute == AppRoute.HOME ||
               currentRoute == AppRoute.CHAT ||
               currentRoute == AppRoute.EMAIL,
+            activeDownloadInfo = downloadStates[settings.defaultModelId],
           )
 
           Crossfade(
@@ -471,6 +472,11 @@ fun PersonalAiApp(viewModel: PersonalAiViewModel) {
                 onClearAllAttachments = viewModel::clearAllPendingAttachments,
                 documentProcessingProgress = documentProcessingProgress,
                 onCancelDocumentProcessing = viewModel::cancelDocumentProcessing,
+                starterModelName = viewModel.starterModelDescriptor().name,
+                starterDownloadInfo = downloadStates[settings.defaultModelId],
+                onPauseStarterDownload = { viewModel.pauseDownload(settings.defaultModelId) },
+                onResumeStarterDownload = viewModel::installStarterModel,
+                onOpenModels = { viewModel.navigateTo(AppRoute.MODELS) },
               )
 
               AppRoute.CHAT -> ChatScreen(
@@ -781,6 +787,8 @@ fun PersonalAiApp(viewModel: PersonalAiViewModel) {
                   restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                 },
                 onClearAllHistory = viewModel::clearAllHistory,
+                onSwitchModel = viewModel::switchActiveModel,
+                downloadStates = downloadStates,
               )
 
               AppRoute.STORAGE -> StorageManagementScreen(

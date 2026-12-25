@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import com.example.data.connectivity.ConnectivityStatus
 import com.example.domain.model.EngineConnectionState
 import com.example.domain.model.EngineStatus
+import com.example.domain.model.ModelDownloadInfo
+import com.example.domain.model.ModelInstallStatus
 import com.example.ui.theme.StatusIdleDark
 import com.example.ui.theme.StatusIdleLight
 import com.example.ui.theme.StatusOfflineDark
@@ -42,6 +44,7 @@ fun ModelStatus(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   compact: Boolean = false,
+  activeDownloadInfo: ModelDownloadInfo? = null,
 ) {
   val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
   val readyColor = if (isDark) StatusOnlineDark else StatusOnlineLight
@@ -50,10 +53,13 @@ fun ModelStatus(
 
   val isLoaded = engineStatus.loadedModelId != null &&
     (engineStatus.state == EngineConnectionState.READY || engineStatus.state == EngineConnectionState.GENERATING)
+  val isDownloading = activeDownloadInfo?.state == ModelInstallStatus.DOWNLOADING
+  val isVerifying = activeDownloadInfo?.state == ModelInstallStatus.VERIFYING
+  val percent = ((activeDownloadInfo?.progressFraction ?: 0f) * 100f).toInt().coerceIn(0, 100)
 
   val targetDotColor = when {
     engineStatus.state == EngineConnectionState.READY || engineStatus.state == EngineConnectionState.GENERATING -> readyColor
-    engineStatus.state == EngineConnectionState.LOADING -> warnColor
+    engineStatus.state == EngineConnectionState.LOADING || isDownloading || isVerifying -> warnColor
     engineStatus.state == EngineConnectionState.ERROR -> MaterialTheme.colorScheme.error
     !connectivity.isOnline -> warnColor
     else -> idleColor
@@ -65,6 +71,9 @@ fun ModelStatus(
     engineStatus.state == EngineConnectionState.GENERATING -> "Generating…"
     isLoaded && compact -> "${engineStatus.activeModelName.substringBefore(" ")} · ${engineStatus.activeBackend}"
     isLoaded -> "${engineStatus.activeModelName} (${engineStatus.activeBackend})"
+    isDownloading && compact -> "Setup $percent%"
+    isDownloading -> "Downloading $percent%"
+    isVerifying -> "Verifying…"
     engineStatus.isDownloaded -> "Load model"
     !connectivity.isOnline -> "No model"
     else -> "Get model"

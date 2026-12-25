@@ -48,7 +48,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           APP_VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)
-          APP_VERSION="${APP_VERSION:-1.4.1}"
+          APP_VERSION="${APP_VERSION:-1.5.1}"
           APK_BYTES=$(wc -c < dist/personal-ai.apk | tr -d '[:space:]')
           APK_SHA=$(awk '{print $1}' dist/personal-ai.apk.sha256 | head -n 1)
 
@@ -65,19 +65,18 @@ jobs:
           fi
 
           cat > dist/release-notes.md <<EOF
-          Download **personal-ai.apk** below and install it on your **Android phone or tablet** (Android 7.0+ API 24, 64-bit ARM \`arm64-v8a\`, 6–8 GB+ RAM recommended for E2B, 8–12 GB+ for E4B, ~3.0 GB free space).
+          Download **personal-ai.apk** below and install it on your **Android phone or tablet** (Android 7.0+ API 24, \`arm64-v8a\` + \`armeabi-v7a\`, 6–8 GB+ RAM recommended for E2B, 8–12 GB+ for E4B, ~3.0 GB free space).
 
           - **Version:** \`v${APP_VERSION}\`
-          - **Size:** \`${APK_BYTES}\` bytes (\`~87 MB\`)
+          - **Size:** \`${APK_BYTES}\` bytes (\`~60 MB\`)
           - **SHA-256:** \`${APK_SHA}\`
 
-          ### Highlights (v1.4.1 · Seetal)
-          - **Android Parse Fix:** Pure untouched Gradle AGP APK with both \`arm64-v8a\` & \`armeabi-v7a\` support (no \`zip -d\` or custom alignment headers)
-          - **Code Generation Bug Fix:** Fixed false-positive "got stuck repeating itself" rejection on valid multi-method C++/Java/Python OOP programs with repeated divider or I/O boilerplate lines, and salvaged valid code prefixes if a trailing loop occurs
-          - **LiteRT-LM 0.21.0 + Gemma 4 E2B Default:** Stable \`.litertlm\` 1.9.0 external weights loading with cache cleanup and CPU/text-only fallbacks across Chat & all 15 AI Tools
-          - **Security & Safe Document Parsing:** 100 MB attachment cap, canonical path containment, filename sanitization, ZIP entry-flood guards (\`MAX_ZIP_ENTRIES = 2000\`) on DOCX/XLSX/PPTX, and SHA-256 duplicate document detection
-          - **Smarter Reasoning, Honesty & Context:** Bilingual follow-up language inheritance, explicit topic resolution, fabricated confidence % scrubbing, multi-part completeness checks, Hinglish contradiction detection, and read-only code safety warnings
-          - **Optional Upgrade Model:** \`Gemma 4 E4B Instruct\` (~3.25 GB, Vision + Text, Apache 2.0, ungated)
+          ### Highlights (v1.5.1 · Seetal)
+          - **Automatic Post-Install Default Model Download:** Automatically starts downloading default \`Gemma 4 E2B Instruct\` (~2.3 GB) after install whenever internet & storage are available, with live Home + Status Pill progress and automatic HTTP Range retries
+          - **6 GB RAM & Native Stability Crash Fixes:** Safe CPU mode on 6 GB RAM phones (avoids OpenCL GPU OOM), on-demand Vision backend loading, RAM pre-checks, fixed \`onTrimMemory(TRIM_MEMORY_UI_HIDDEN)\` eviction, offloaded startup I/O, and thread-safe C++ conversation cancellation/cleanup
+          - **10X Faster Inference & Persistent Prompts:** Throttled loop guard, pre-compiled code highlighter with large-snippet fast path, sparse SQLite checkpoints, and persistent \`prompt\` / code blocks & active chats across restarts
+          - **Long Coding Engine & E4B Switcher:** 4096-token context (safely clamped on 6 GB devices), multi-pass continuation, and instant switching to \`Gemma 4 E4B Instruct\` (~3.25 GB) in Settings and AI Models
+          - **Compact Reliable APK Packaging:** Legacy JNI lib packaging + removed unused dependencies (\`~60 MB\` v2-signed APK)
           EOF
 
           if gh release view "${TAG}" >/dev/null 2>&1; then

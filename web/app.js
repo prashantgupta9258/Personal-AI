@@ -57,9 +57,9 @@
     heroMeta.textContent =
       (cfg.minAndroid || "Android 7.0+ (API 24)") +
       " · ARM64 + ARMv7 · " +
-      (cfg.minRam || "5 GB min · 6 GB+ recommended RAM") +
+      (cfg.minRam || "6 GB+ RAM") +
       " · " +
-      (cfg.apkSizeLabel || "~87 MB APK (+2.3 GB model)");
+      (cfg.apkSizeLabel || "~60 MB APK (+2.3 GB model)");
   }
 
   const footerText = document.querySelector(".footer p");
@@ -129,7 +129,7 @@
         const minExpectedBytes = cfg.expectedMinBytes || 50 * 1024 * 1024;
         if (contentLength > 0 && contentLength < minExpectedBytes) {
           apkState = "missing";
-          apkFailureReason = "The hosted APK file looks incomplete (" + formatMb(contentLength) + " — expected ~87 MB).";
+          apkFailureReason = "The hosted APK file looks incomplete (" + formatMb(contentLength) + " — expected ~60 MB).";
           updateStatusNote(
             "Hosted APK looks incomplete (" +
               formatMb(contentLength) +
@@ -194,7 +194,7 @@
   function showDownloadModal(mode) {
     setDrawerOpen(false);
     if (!modal || !modalDirectLink) return;
-    const sizeText = detectedSizeLabel || "~87 MB";
+    const sizeText = detectedSizeLabel || "~60 MB";
 
     if (mode === "missing") {
       if (modalTitle) modalTitle.textContent = "APK not found on this host";

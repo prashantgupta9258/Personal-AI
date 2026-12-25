@@ -400,18 +400,29 @@ object AnswerVerificationEngine {
     return false
   }
 
+  private val NON_CODE_FENCE_LANGUAGES = setOf(
+    "prompt", "text", "txt", "plain", "plaintext", "md", "markdown",
+  )
+
   private fun salvageNonRepeatingPrefix(text: String): String? {
-    val firstBlock = FENCE_REGEX.find(text)
-    if (firstBlock != null) {
-      val code = firstBlock.groupValues[2].trim()
-      if (code.length >= 80 && !hasCodeRepetitionLoop(code)) {
-        return firstBlock.value.trim()
+    val blocks = FENCE_REGEX.findAll(text).toList()
+    if (blocks.isNotEmpty()) {
+      val keptBlocks = mutableListOf<String>()
+      for (block in blocks) {
+        val lang = block.groupValues[1]
+        val content = block.groupValues[2].trim()
+        if (content.length >= 20 && !hasCodeRepetitionLoop(content)) {
+          keptBlocks.add(block.value.trim())
+        } else {
+          val deduped = trimConsecutiveRepeatedLines(content)
+          if (deduped.length >= 40 && !hasCodeRepetitionLoop(deduped)) {
+            keptBlocks.add("```$lang\n$deduped\n```")
+          }
+          break
+        }
       }
-      // Trim trailing consecutive repeated lines inside the first code block if prefix is valid
-      val lang = firstBlock.groupValues[1]
-      val deduped = trimConsecutiveRepeatedLines(code)
-      if (deduped.length >= 80 && !hasCodeRepetitionLoop(deduped)) {
-        return "```$lang\n$deduped\n```"
+      if (keptBlocks.isNotEmpty()) {
+        return keptBlocks.joinToString("\n\n")
       }
     }
     return null
@@ -460,6 +471,13 @@ object AnswerVerificationEngine {
     return missing
   }
 
+  fun balanceOpenCodeFences(text: String): String {
+    val trimmed = text.trimEnd()
+    if (trimmed.isEmpty()) return ""
+    val fenceCount = Regex("```").findAll(trimmed).count()
+    return if (fenceCount % 2 != 0) "$trimmed\n```" else trimmed
+  }
+
   /**
    * Returns true if a generated response appears cut off mid-code-block
    * (odd number of triple-backtick fences or unclosed `{` / `(` / `[` inside the last block).
@@ -470,13 +488,15 @@ object AnswerVerificationEngine {
     val fenceCount = Regex("```").findAll(clean).count()
     if (fenceCount % 2 != 0) return true
     val lastBlock = FENCE_REGEX.findAll(clean).lastOrNull() ?: return false
+    val lang = lastBlock.groupValues[1].lowercase().trim()
+    if (lang in NON_CODE_FENCE_LANGUAGES) return false
     val (_, issues) = verifyCodeBlocks(lastBlock.value)
     return issues.any { it.contains("mismatched") || it.contains("unclosed") }
   }
 
   /**
    * Stitches a continuation chunk onto a truncated code response, stripping duplicated
-   * leading lines or redundant opening fences if the small model repeated them.
+   * multi-line overlaps or redundant opening fences if the model repeated them.
    */
   fun mergeCodeContinuation(original: String, continuation: String): String {
     val orig = original.trimEnd()
@@ -486,30 +506,42 @@ object AnswerVerificationEngine {
     if (Regex("```").findAll(orig).count() % 2 != 0) {
       cont = cont.replaceFirst(Regex("""^```[a-zA-Z0-9_+#-]*\s*\n"""), "")
     }
-    // Deduplicate overlap against the last non-empty line of original
-    val lastLine = orig.lines().lastOrNull { it.isNotBlank() }?.trim().orEmpty()
-    val contLines = cont.lines()
-    val deduped = if (lastLine.length >= 4 && contLines.firstOrNull()?.trim() == lastLine) {
-      contLines.drop(1).joinToString("\n")
-    } else {
-      cont
+    val origNonBlank = orig.lines().filter { it.isNotBlank() }.map { it.trim() }
+    val contLines = cont.lines().toMutableList()
+    while (contLines.isNotEmpty() && contLines.first().isBlank()) {
+      contLines.removeAt(0)
     }
-    val merged = if (orig.endsWith("\n") || deduped.startsWith("\n")) {
-      orig + deduped
-    } else {
-      "$orig\n$deduped"
+    var dropCount = 0
+    val maxOverlap = minOf(6, origNonBlank.size, contLines.size)
+    for (k in maxOverlap downTo 1) {
+      val origTail = origNonBlank.takeLast(k)
+      val contHead = contLines.take(k).map { it.trim() }
+      if (origTail == contHead && origTail.any { it.length >= 4 }) {
+        dropCount = k
+        break
+      }
     }
-    // Ensure fence is balanced cleanly at the end if still odd after continuation
-    return if (Regex("```").findAll(merged).count() % 2 != 0) {
-      "$merged\n```"
+    val deduped = if (dropCount > 0) {
+      contLines.drop(dropCount).joinToString("\n")
     } else {
-      merged
+      val lastLine = origNonBlank.lastOrNull().orEmpty()
+      if (lastLine.length >= 4 && contLines.firstOrNull()?.trim() == lastLine) {
+        contLines.drop(1).joinToString("\n")
+      } else {
+        contLines.joinToString("\n")
+      }
     }
+    val merged = when {
+      deduped.isBlank() -> orig
+      orig.endsWith("\n") || deduped.startsWith("\n") -> orig + deduped
+      else -> "$orig\n$deduped"
+    }
+    return balanceOpenCodeFences(merged)
   }
 
   /**
    * Statically checks Markdown fenced code blocks for unbalanced fences, braces,
-   * parentheses, and brackets (skipping string literals and basic comments).
+   * parentheses, and brackets (skipping non-code prompt/text blocks).
    */
   internal fun verifyCodeBlocks(text: String): Pair<List<String>, List<String>> {
     val passed = mutableListOf<String>()
@@ -529,6 +561,10 @@ object AnswerVerificationEngine {
       val code = block.groupValues[2].trim()
       if (code.length < 8) {
         issues.add("Code block ${idx + 1} looks incomplete or empty.")
+        continue
+      }
+      if (lang in NON_CODE_FENCE_LANGUAGES) {
+        passed.add("Prompt/text block ${idx + 1} verified with balanced Markdown fences.")
         continue
       }
       val result = CodeSyntaxValidator.validate(code, lang)

@@ -592,6 +592,14 @@ fun ModelsScreen(
                   Spacer(modifier = Modifier.width(6.dp))
                   Text("Download (${FormatUtils.formatBytes(model.expectedSizeBytes)})")
                 }
+                if (!isDefault) {
+                  TextButton(
+                    onClick = { onSelectDefaultModel(model.id) },
+                    modifier = Modifier.testTag("set_default_model_${model.id}"),
+                  ) {
+                    Text("Set default")
+                  }
+                }
               }
               ModelInstallStatus.DOWNLOADING -> {
                 OutlinedButton(
@@ -627,6 +635,14 @@ fun ModelsScreen(
                   Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                   Spacer(modifier = Modifier.width(6.dp))
                   Text("Resume")
+                }
+                if (!isDefault) {
+                  TextButton(
+                    onClick = { onSelectDefaultModel(model.id) },
+                    modifier = Modifier.testTag("set_default_model_${model.id}"),
+                  ) {
+                    Text("Set default")
+                  }
                 }
                 IconButton(
                   onClick = { modelToConfirmDelete = model },

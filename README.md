@@ -1,18 +1,18 @@
 # Personal AI (Android Phone & Tablet + GitHub + Vercel)
 
-**Personal AI (Seetal v1.4.1)** is a native Kotlin + Jetpack Compose Android assistant for **phones and tablets** powered by **`Gemma 4 E2B Instruct`** as the default auto-download on-device model (**Vision + Text**, **`LiteRT-LM 0.21.0`**) with **`Gemma 4 E4B Instruct`** as an optional higher-accuracy upgrade. It features **hybrid offline RAG** (vector + BM25 + bilingual concept clusters), **PDF (incl. scanned & mixed OCR), DOCX, XLSX, PPTX, TXT/MD/LOG, and CSV/TSV** parsing with SHA-256 duplicate detection, layout-aware offline OCR, complete code generation with auto-continuation and static syntax/security scanning, bilingual context resolution, rolling conversation memory, Writing Mail, 15 AI Tools, foreground-only online quick facts, and **7-day auto-delete storage optimization**.
+**Personal AI (Seetal v1.5.1)** is a native Kotlin + Jetpack Compose Android assistant for **phones and tablets** powered by **`Gemma 4 E2B Instruct`** as the default auto-download on-device model (**Vision + Text**, **`LiteRT-LM 0.21.0`**) with **`Gemma 4 E4B Instruct`** as a user-switchable higher-accuracy upgrade. It features **automatic post-install default model download with live progress & Range retry**, **6 GB RAM crash protection** (Safe CPU mode, on-demand Vision loading, RAM pre-checks, fixed `TRIM_MEMORY_UI_HIDDEN` handling, offloaded startup I/O, and thread-safe C++ conversation lifecycle), **10X faster streaming**, **persistent prompt & code blocks and active chats across restarts**, **multi-pass long & hard coding solutions**, **hybrid offline RAG**, **PDF/DOCX/XLSX/PPTX/TXT/CSV** parsing, layout-aware offline OCR, and **7-day auto-delete storage optimization**.
 
-## Latest APK Build (`v1.4.1`, `versionCode 6`)
+## Latest APK Build (`v1.5.1`, `versionCode 8`)
 
 - **Direct APK Download (GitHub Releases):** [`personal-ai.apk` (Latest)](https://github.com/prashantgupta9258/Personal-AI/releases/latest/download/personal-ai.apk) · [All Releases](https://github.com/prashantgupta9258/Personal-AI/releases)
 - **GitHub Pages Download Portal:** [`prashantgupta9258.github.io/Personal-AI/`](https://prashantgupta9258.github.io/Personal-AI/)
-- **Size:** `~87 MB` (`90,836,361` bytes, pure untouched Gradle AGP build for `arm64-v8a` + `armeabi-v7a`, 16KB aligned + v2 signed)
-- **Chunks:** `apk-parts/personal-ai.apk.part00` .. `part09` (10 chunks, `< 9.5 MB` each, protected by `.gitattributes` binary rules)
-- **SHA-256:** `d3a54420e3c433b49318e02d352eba66e4cb36f0e1ee409e11d40958556348bb`
-- **Runtime:** `LiteRT-LM 0.21.0` (supports Gemma 4 `.litertlm` format `1.9.0` externalized `TFLiteWeights` with automatic cache cleanup and CPU/text-only fallbacks)
-- **Master Upgrade (v1.4):** Attachment size/path hardening, OOXML ZIP entry-flood guards, SHA-256 duplicate document detection, `LocalVectorIndex` `maxGrams` fix + new bilingual concept clusters, bilingual follow-up language inheritance, fabricated confidence % scrubbing, multi-part completeness checks, Hinglish contradiction detection, and read-only code security warnings (incl. Go, Rust, SQL, HTML, PHP, Dart, Swift)
-- **Default Auto-Download Model:** `Gemma 4 E2B Instruct` (`~2.3 GB` / `2.48 GB` decimal, Vision + Text, Apache 2.0, ungated)
-- **Optional Upgrade Model:** `Gemma 4 E4B Instruct` (`~3.25 GB` / `3.49 GB` decimal, Vision + Text, Apache 2.0, ungated)
+- **Size:** `~60 MB` (`62,490,211` bytes, pure untouched Gradle AGP build for `arm64-v8a` + `armeabi-v7a`, legacy JNI packaging enabled, 16KB aligned + v2 signed)
+- **Chunks:** `apk-parts/personal-ai.apk.part00` .. `part06` (7 chunks, `< 9.5 MB` each, protected by `.gitattributes` binary rules)
+- **SHA-256:** `b2a3a74aa7c117da9adf0067fb2f314bde627ba35f77ad8416df1c79e9f70ecc`
+- **Runtime:** `LiteRT-LM 0.21.0` (supports Gemma 4 `.litertlm` format `1.9.0` externalized `TFLiteWeights` with automatic cache cleanup, Safe CPU fallback on 6 GB RAM phones, and on-demand Vision backend loading)
+- **Auto-Download & Stability Upgrade (v1.5.1):** Backup-excluded install state (`personal_ai_install_state`), connectivity-reactive starter download + 3x HTTP Range backoff retry, live Home card + status pill progress, and full 6 GB RAM / native OOM crash guards
+- **Default AI Model:** `Gemma 4 E2B Instruct` (`~2.3 GB` / `2.48 GB` decimal, Vision + Text, Apache 2.0, ungated)
+- **Switchable AI Model:** `Gemma 4 E4B Instruct` (`~3.25 GB` / `3.49 GB` decimal, Vision + Text, Apache 2.0, ungated)
 
 ## Project Structure
 
@@ -31,8 +31,8 @@
 2. Open your repo **Settings → Actions → General → Workflow permissions** and select **Read and write permissions**.
 3. Every push to `main` automatically updates the **`latest` GitHub Release** (`https://github.com/prashantgupta9258/Personal-AI/releases/latest/download/personal-ai.apk`), and pushing a `v*` tag creates a versioned release:
    ```bash
-   git tag v1.4.1
-   git push origin v1.4.1
+   git tag v1.5.1
+   git push origin v1.5.1
    ```
 4. **GitHub Pages Portal:** Go to **Settings → Pages → Build and deployment → Source** and select **GitHub Actions** (not "Deploy from a branch") so `https://prashantgupta9258.github.io/Personal-AI/` updates automatically on every push.
 
@@ -52,7 +52,7 @@ Vercel hosts the fast **Personal AI Download Portal** (`web/`), and `vercel.json
 
 ## 3. Install / Build on Android Phone or Tablet
 
-- **Users:** Download `personal-ai.apk` (~87 MB) from the Vercel/GitHub portal or GitHub Releases, allow **Install unknown apps**, and tap the APK to install. On first launch with Wi-Fi and sufficient storage, **`Gemma 4 E2B Instruct`** (~2.3 GB) downloads automatically. To upgrade later, open **AI Models** and download **`Gemma 4 E4B Instruct`** (~3.25 GB).
+- **Users:** Download `personal-ai.apk` (~60 MB) from the Vercel/GitHub portal or GitHub Releases, allow **Install unknown apps**, and tap the APK to install. On first launch with Wi-Fi and sufficient storage, **`Gemma 4 E2B Instruct`** (~2.3 GB) downloads automatically. To switch models anytime, open **Settings → Active AI model** or **AI Models** and select **`Gemma 4 E4B Instruct`** (~3.25 GB).
 - **Developers (Android Studio):** Open the project root in Android Studio, sync Gradle, connect an Android phone or tablet with USB Debugging enabled, and click **Run** (or **Build → Build APK(s)**).
 
 ### Phone & Tablet Requirements
@@ -60,7 +60,7 @@ Vercel hosts the fast **Personal AI Download Portal** (`web/`), and `vercel.json
 - **Devices:** Android phones & tablets (adaptive layout for portrait, landscape & wide screens)
 - **OS & CPU:** Android 7.0 (API 24)+ · ARM (`arm64-v8a` + `armeabi-v7a`, 64-bit recommended for Gemma 4)
 - **RAM:** 6 GB+ (**8 GB+ recommended**) for `Gemma 4 E2B Instruct` · 8 GB+ (**12 GB+ recommended**) for `Gemma 4 E4B Instruct`
-- **Free Storage:** ~3.0 GB free for E2B (~87 MB APK + ~2.3 GB model + headroom) · ~4.0 GB for E4B
+- **Free Storage:** ~3.0 GB free for E2B (~60 MB APK + ~2.3 GB model + headroom) · ~4.0 GB for E4B
 - **Supported Files:** PDF (incl. scanned & mixed OCR up to 40 pages), DOCX, XLSX, PPTX, TXT/MD/LOG, CSV/TSV · JPEG, PNG, WEBP (direct Vision + offline OCR)
 - **Auto-Delete:** Chats, photos, and documents auto-delete after **7 days** by default (configurable in **Storage Management**)
 - **Internet:** Zero background usage — first-time model download + optional foreground-only quick facts (~1–5 KB)

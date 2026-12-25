@@ -102,6 +102,7 @@ interface ChatStorageService {
   // Messages
   suspend fun saveMessage(message: ChatMessage)
   suspend fun updateMessage(message: ChatMessage)
+  suspend fun finalizeOrphanedPendingMessages()
   suspend fun deleteMessage(messageId: String)
   suspend fun deleteMessagesAfter(conversationId: String, afterTimestamp: Long)
   suspend fun getMessages(conversationId: String): List<ChatMessage>

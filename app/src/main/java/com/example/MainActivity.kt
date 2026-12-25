@@ -38,11 +38,12 @@ class MainActivity : ComponentActivity() {
 
   override fun onTrimMemory(level: Int) {
     super.onTrimMemory(level)
-    if (
-      level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
-      level == ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
-      level == ComponentCallbacks2.TRIM_MEMORY_MODERATE
-    ) {
+    @Suppress("DEPRECATION")
+    val isSevereMemoryPressure =
+      level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+        level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+        level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
+    if (isSevereMemoryPressure) {
       viewModel.onLowMemoryTrim()
     }
   }

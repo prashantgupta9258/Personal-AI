@@ -55,8 +55,20 @@ data class LoadModelResult(
  */
 interface ModelLoader {
   val status: StateFlow<EngineStatus>
-  suspend fun initializeModel(model: AiModelDescriptor, localFilePath: String, config: InferenceConfig): LoadModelResult
-  suspend fun loadModel(model: AiModelDescriptor, localFilePath: String, config: InferenceConfig): LoadModelResult
+  suspend fun initializeModel(
+    model: AiModelDescriptor,
+    localFilePath: String,
+    config: InferenceConfig,
+    requireVision: Boolean = false,
+  ): LoadModelResult
+
+  suspend fun loadModel(
+    model: AiModelDescriptor,
+    localFilePath: String,
+    config: InferenceConfig,
+    requireVision: Boolean = false,
+  ): LoadModelResult
+
   suspend fun unloadModel()
   fun getModelStatus(): EngineStatus
   fun close()

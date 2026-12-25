@@ -281,14 +281,14 @@ data class ModelCompatibility(
 )
 
 data class DeviceCapabilities(
-  val totalRamBytes: Long,
-  val availableRamBytes: Long,
-  val totalStorageBytes: Long,
-  val availableStorageBytes: Long,
-  val supportedAbis: List<String>,
-  val primaryAbi: String,
-  val androidSdkInt: Int,
-  val gpuHintAvailable: Boolean,
+  val totalRamBytes: Long = 0L,
+  val availableRamBytes: Long = 0L,
+  val totalStorageBytes: Long = 0L,
+  val availableStorageBytes: Long = 0L,
+  val supportedAbis: List<String> = emptyList(),
+  val primaryAbi: String = "arm64-v8a",
+  val androidSdkInt: Int = 24,
+  val gpuHintAvailable: Boolean = false,
 )
 
 data class AiModelDescriptor(
@@ -316,8 +316,8 @@ data class AiModelDescriptor(
 
 data class InferenceConfig(
   val temperature: Float = 0.5f,
-  val maxOutputTokens: Int = 768,
-  val contextLength: Int = 2048,
+  val maxOutputTokens: Int = 1024,
+  val contextLength: Int = 4096,
   val topK: Int = 24,
   val topP: Float = 0.88f,
   val preferGpu: Boolean = true,
@@ -337,8 +337,8 @@ data class AppSettings(
   val sendWithEnter: Boolean = true,
   val showTimestamps: Boolean = true,
   val temperature: Float = 0.5f,
-  val maxOutputTokens: Int = 768,
-  val contextLength: Int = 2048,
+  val maxOutputTokens: Int = 1024,
+  val contextLength: Int = 4096,
   val preferGpuBackend: Boolean = true,
   val longTermMemoryEnabled: Boolean = true,
   val autoDeleteDays: Int = 7,

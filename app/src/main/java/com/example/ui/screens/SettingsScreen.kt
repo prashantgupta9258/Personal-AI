@@ -33,10 +33,15 @@ import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,12 +49,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.ai.LocalEngineRegistry
 import com.example.data.connectivity.ConnectivityStatus
 import com.example.data.util.FormatUtils
+import com.example.domain.model.AiModelDescriptor
 import com.example.domain.model.AppSettings
 import com.example.domain.model.EngineStatus
+import com.example.domain.model.ModelDownloadInfo
+import com.example.domain.model.ModelInstallStatus
 import com.example.domain.model.StorageStats
 import com.example.domain.model.ThemeMode
 import com.example.ui.components.ConfirmDeleteDialog
@@ -89,17 +98,20 @@ fun SettingsScreen(
   onRestoreBackup: () -> Unit,
   onClearAllHistory: () -> Unit,
   modifier: Modifier = Modifier,
+  onSwitchModel: (AiModelDescriptor) -> Unit = {},
+  downloadStates: Map<String, ModelDownloadInfo> = emptyMap(),
 ) {
   var showThemeDialog by remember { mutableStateOf(false) }
   var showLanguageDialog by remember { mutableStateOf(false) }
   var showMaxTokensDialog by remember { mutableStateOf(false) }
   var showContextDialog by remember { mutableStateOf(false) }
+  var showModelSwitcherDialog by remember { mutableStateOf(false) }
   var showClearHistoryDialog by remember { mutableStateOf(false) }
   var showClearCacheDialog by remember { mutableStateOf(false) }
 
   val languages = listOf("English", "Spanish", "French", "German", "Hindi", "Japanese", "Arabic")
-  val tokenOptions = listOf(128, 256, 512, 1024, 2048)
-  val contextOptions = listOf(1024, 2048, 4096)
+  val tokenOptions = listOf(128, 256, 512, 1024, 2048, 3072, 4096)
+  val contextOptions = listOf(1024, 2048, 4096, 8192)
 
   val activeModelName = remember(settings.defaultModelId) {
     LocalEngineRegistry.findById(settings.defaultModelId).name
@@ -165,12 +177,12 @@ fun SettingsScreen(
           icon = Icons.Outlined.Memory,
           title = "Active AI model",
           subtitle = if (engineStatus.loadedModelId != null) {
-            "Loaded on ${engineStatus.activeBackend}"
+            "Loaded on ${engineStatus.activeBackend} · Tap to switch"
           } else {
-            "Tap to manage downloads & load"
+            "Tap to switch Gemma 4 E2B / E4B or manage"
           },
           valueText = activeModelName,
-          onClick = onOpenModels,
+          onClick = { showModelSwitcherDialog = true },
           testTag = "settings_default_model_row",
         )
         SettingsInfoRow(
@@ -238,7 +250,7 @@ fun SettingsScreen(
         SettingsToggleRow(
           icon = Icons.Outlined.Speed,
           title = "Prefer GPU acceleration",
-          subtitle = "Automatically falls back to CPU if OpenCL is unavailable",
+          subtitle = "Used on 8 GB+ RAM phones with OpenCL; 6 GB devices use Safe CPU mode automatically",
           checked = settings.preferGpuBackend,
           showDivider = false,
           onCheckedChange = onSetPreferGpuBackend,
@@ -408,7 +420,7 @@ fun SettingsScreen(
         SettingsInfoRow(
           icon = Icons.Outlined.Info,
           title = "Personal AI",
-          value = "v9.0.0 (Part 9)",
+          value = "v1.5.1 (Gemma 4)",
         )
         SettingsInfoRow(
           icon = Icons.Outlined.Storage,
@@ -503,6 +515,81 @@ fun SettingsScreen(
       onConfirm = {
         showClearCacheDialog = false
         onClearAttachmentCache()
+      },
+    )
+  }
+
+  if (showModelSwitcherDialog) {
+    AlertDialog(
+      onDismissRequest = { showModelSwitcherDialog = false },
+      title = { Text("Switch Local AI Model") },
+      text = {
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          LocalEngineRegistry.catalog.forEach { model ->
+            val isSelected = model.id == settings.defaultModelId
+            val isLoaded = engineStatus.loadedModelId == model.id
+            val isDownloaded = downloadStates[model.id]?.state == ModelInstallStatus.DOWNLOADED
+            val statusLabel = when {
+              isLoaded -> "Loaded · ${engineStatus.activeBackend}"
+              isDownloaded -> "Downloaded · Ready to load"
+              else -> "Not downloaded yet"
+            }
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                  showModelSwitcherDialog = false
+                  onSwitchModel(model)
+                }
+                .padding(vertical = 8.dp)
+                .testTag("switch_model_option_${model.id}"),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              RadioButton(
+                selected = isSelected,
+                onClick = {
+                  showModelSwitcherDialog = false
+                  onSwitchModel(model)
+                },
+              )
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = if (model.id == LocalEngineRegistry.DEFAULT_MODEL_ID) {
+                    "${model.name} (Default)"
+                  } else {
+                    model.name
+                  },
+                  style = MaterialTheme.typography.bodyLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = "${FormatUtils.formatBytes(model.expectedSizeBytes)} · $statusLabel",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showModelSwitcherDialog = false
+            onOpenModels()
+          },
+          modifier = Modifier.testTag("open_models_manager_from_switcher"),
+        ) {
+          Text("AI Models")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showModelSwitcherDialog = false }) {
+          Text("Close")
+        }
       },
     )
   }

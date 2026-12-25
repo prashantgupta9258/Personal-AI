@@ -48,6 +48,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -184,7 +185,7 @@ class RoomChatStorageService(
         attachmentCacheBytes = cacheBytes,
         modelsStorageBytes = modelsBytes,
       )
-    }
+    }.flowOn(Dispatchers.IO)
 
   // --- Documents & Local Retrieval Chunks ---
   override fun observeDocuments(query: String): Flow<List<DocumentLibraryItem>> {
@@ -414,6 +415,27 @@ class RoomChatStorageService(
       dao.insertAttachments(message.attachments.map { it.toEntity(message.id, message.conversationId) })
     }
     refreshConversationMetadata(message.conversationId)
+  }
+
+  override suspend fun finalizeOrphanedPendingMessages() = withContext(Dispatchers.IO) {
+    val orphaned = dao.getMessagesByStatus(MessageStatus.PENDING.name)
+    if (orphaned.isEmpty()) return@withContext
+    val touchedConvs = LinkedHashSet<String>()
+    for (entity in orphaned) {
+      touchedConvs.add(entity.conversationId)
+      if (entity.content.isBlank()) {
+        dao.deleteMessageById(entity.id)
+      } else {
+        val balanced = com.example.data.reasoning.AnswerVerificationEngine.balanceOpenCodeFences(entity.content)
+        dao.upsertMessage(
+          entity.copy(
+            content = balanced,
+            status = MessageStatus.STOPPED.name,
+          )
+        )
+      }
+    }
+    touchedConvs.forEach { refreshConversationMetadata(it) }
   }
 
   override suspend fun deleteMessage(messageId: String) {

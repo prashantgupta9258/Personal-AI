@@ -22,8 +22,13 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,13 +38,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.connectivity.ConnectivityStatus
+import com.example.data.util.FormatUtils
 import com.example.domain.model.Attachment
 import com.example.domain.model.DocumentProcessingProgress
+import com.example.domain.model.ModelDownloadInfo
+import com.example.domain.model.ModelInstallStatus
 import com.example.ui.components.BrandLogo
 import com.example.ui.components.ChatInput
 import com.example.ui.components.ConnectivityBadge
@@ -117,6 +126,11 @@ fun HomeScreen(
   onClearAllAttachments: () -> Unit = {},
   documentProcessingProgress: DocumentProcessingProgress? = null,
   onCancelDocumentProcessing: () -> Unit = {},
+  starterModelName: String = "Gemma 4 E2B Instruct",
+  starterDownloadInfo: ModelDownloadInfo? = null,
+  onPauseStarterDownload: () -> Unit = {},
+  onResumeStarterDownload: () -> Unit = {},
+  onOpenModels: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   var visible by remember { mutableStateOf(false) }
@@ -162,7 +176,25 @@ fun HomeScreen(
           Spacer(modifier = Modifier.height(12.dp))
           ConnectivityBadge(connectivity = connectivity)
 
-          Spacer(modifier = Modifier.height(28.dp))
+          val dlState = starterDownloadInfo?.state
+          val showStarterCard = starterDownloadInfo != null && (
+            dlState == ModelInstallStatus.DOWNLOADING ||
+              dlState == ModelInstallStatus.VERIFYING ||
+              dlState == ModelInstallStatus.FAILED ||
+              (dlState == ModelInstallStatus.PAUSED && starterDownloadInfo.downloadedBytes > 0L)
+            )
+          if (showStarterCard && starterDownloadInfo != null) {
+            Spacer(modifier = Modifier.height(16.dp))
+            HomeStarterDownloadCard(
+              modelName = starterModelName,
+              info = starterDownloadInfo,
+              onPause = onPauseStarterDownload,
+              onResume = onResumeStarterDownload,
+              onOpenModels = onOpenModels,
+            )
+          }
+
+          Spacer(modifier = Modifier.height(24.dp))
 
           // Suggested Prompt Grid (2 columns on phones, 3 on tablets)
           val rows = homePrompts.chunked(columns)
@@ -212,5 +244,104 @@ fun HomeScreen(
       documentProcessingProgress = documentProcessingProgress,
       onCancelDocumentProcessing = onCancelDocumentProcessing,
     )
+  }
+}
+
+@Composable
+private fun HomeStarterDownloadCard(
+  modelName: String,
+  info: ModelDownloadInfo,
+  onPause: () -> Unit,
+  onResume: () -> Unit,
+  onOpenModels: () -> Unit,
+) {
+  val isDownloading = info.state == ModelInstallStatus.DOWNLOADING
+  val isVerifying = info.state == ModelInstallStatus.VERIFYING
+  val isPaused = info.state == ModelInstallStatus.PAUSED
+  val isFailed = info.state == ModelInstallStatus.FAILED
+  val percent = (info.progressFraction * 100f).toInt().coerceIn(0, 100)
+
+  val headline = when {
+    isDownloading -> "Downloading $modelName ($percent%)"
+    isVerifying -> "Verifying $modelName…"
+    isPaused -> "$modelName download paused ($percent%)"
+    isFailed -> "$modelName download paused"
+    else -> modelName
+  }
+
+  val detail = buildString {
+    append(FormatUtils.formatBytes(info.downloadedBytes))
+    if (info.totalBytes > 0L) {
+      append(" / ").append(FormatUtils.formatBytes(info.totalBytes))
+    }
+    if (isDownloading && info.speedBytesPerSec > 0L) {
+      append(" · ").append(FormatUtils.formatBytes(info.speedBytesPerSec)).append("/s")
+    } else if (!info.errorMessage.isNullOrBlank() && (isFailed || isPaused)) {
+      append(" · ").append(info.errorMessage)
+    }
+  }
+
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)),
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("home_starter_download_card"),
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = headline,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            text = detail,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          if (isDownloading) {
+            TextButton(
+              onClick = onPause,
+              modifier = Modifier.testTag("home_starter_pause_button"),
+            ) {
+              Text("Pause")
+            }
+          } else if (isPaused || isFailed) {
+            TextButton(
+              onClick = onResume,
+              modifier = Modifier.testTag("home_starter_resume_button"),
+            ) {
+              Text("Resume")
+            }
+          }
+          TextButton(
+            onClick = onOpenModels,
+            modifier = Modifier.testTag("home_starter_models_button"),
+          ) {
+            Text("Models")
+          }
+        }
+      }
+      if (isVerifying) {
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+      } else {
+        LinearProgressIndicator(
+          progress = { info.progressFraction },
+          modifier = Modifier.fillMaxWidth(),
+        )
+      }
+    }
   }
 }

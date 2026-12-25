@@ -87,6 +87,9 @@ import com.example.domain.model.WorkspaceTag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -100,6 +103,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -126,6 +131,9 @@ class PersonalAiViewModel(
   private var emailGenerationJob: Job? = null
   private var toolGenerationJob: Job? = null
   private val isAppInForeground = AtomicBoolean(true)
+  private val autoProvisionMutex = Mutex()
+  private val autoDownloadAnnounced = AtomicBoolean(false)
+  private val lowStorageWarningShown = AtomicBoolean(false)
 
   fun setAppInForeground(inForeground: Boolean) {
     isAppInForeground.set(inForeground)
@@ -157,6 +165,8 @@ class PersonalAiViewModel(
 
   private val _messagePageLimit = MutableStateFlow(50)
 
+  private val _streamingMessage = MutableStateFlow<ChatMessage?>(null)
+
   private val _isGenerating = MutableStateFlow(false)
   val isGenerating: StateFlow<Boolean> = _isGenerating.asStateFlow()
 
@@ -172,13 +182,13 @@ class PersonalAiViewModel(
   private val _exportJsonPreview = MutableStateFlow<String?>(null)
   val exportJsonPreview: StateFlow<String?> = _exportJsonPreview.asStateFlow()
 
-  private val _deviceCapabilities = MutableStateFlow(DeviceCapabilityChecker.inspect(application))
+  private val _deviceCapabilities = MutableStateFlow(DeviceCapabilities())
   val deviceCapabilities: StateFlow<DeviceCapabilities> = _deviceCapabilities.asStateFlow()
 
   private val _imageLibrarySearchQuery = MutableStateFlow("")
   val imageLibrarySearchQuery: StateFlow<String> = _imageLibrarySearchQuery.asStateFlow()
 
-  private val _visionCacheBytes = MutableStateFlow(ImageProcessor.calculateVisionCacheBytes(application))
+  private val _visionCacheBytes = MutableStateFlow(0L)
   val visionCacheBytes: StateFlow<Long> = _visionCacheBytes.asStateFlow()
 
   private val _isRunningOcrForId = MutableStateFlow<String?>(null)
@@ -194,7 +204,7 @@ class PersonalAiViewModel(
   private val _documentProcessingProgress = MutableStateFlow<DocumentProcessingProgress?>(null)
   val documentProcessingProgress: StateFlow<DocumentProcessingProgress?> = _documentProcessingProgress.asStateFlow()
 
-  private val _documentStorageBytes = MutableStateFlow(DocumentProcessor.calculateStorageBytes(application))
+  private val _documentStorageBytes = MutableStateFlow(0L)
   val documentStorageBytes: StateFlow<Long> = _documentStorageBytes.asStateFlow()
 
   private val _documentDetailTarget = MutableStateFlow<DocumentLibraryItem?>(null)
@@ -361,9 +371,13 @@ class PersonalAiViewModel(
       raw.state == EngineConnectionState.LOADING || raw.state == EngineConnectionState.GENERATING ->
         raw.detailMessage
       isLoaded -> raw.detailMessage
+      info?.state == ModelInstallStatus.DOWNLOADING ->
+        "Downloading ${activeModel.name} (${(info.progressFraction * 100).toInt()}%)…"
+      info?.state == ModelInstallStatus.VERIFYING ->
+        "Verifying ${activeModel.name}…"
       isDownloaded -> "${activeModel.name} downloaded. Tap Load in AI Models to chat offline."
-      !net.isOnline -> "Offline — no local model downloaded yet. Connect once to download a model."
-      else -> "${activeModel.name} not downloaded yet. Open AI Models to download."
+      !net.isOnline -> "Offline — connect once to auto-download ${activeModel.name}."
+      else -> "${activeModel.name} ready to auto-download."
     }
 
     raw.copy(
@@ -467,14 +481,30 @@ class PersonalAiViewModel(
     }
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-  val activeMessages: StateFlow<List<ChatMessage>> = combine(
+  private val dbActiveMessages = combine(
     _activeConversationId,
     _messagePageLimit,
   ) { id, limit -> id to limit }
     .flatMapLatest { (id, limit) ->
       if (id == null) flowOf(emptyList()) else storage.observeRecentMessages(id, limit)
     }
-    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val activeMessages: StateFlow<List<ChatMessage>> = combine(
+    dbActiveMessages,
+    _streamingMessage,
+    _activeConversationId,
+  ) { persisted, streaming, activeId ->
+    if (streaming == null || activeId == null || streaming.conversationId != activeId) {
+      persisted
+    } else {
+      val idx = persisted.indexOfFirst { it.id == streaming.id }
+      if (idx >= 0) {
+        persisted.toMutableList().apply { set(idx, streaming) }
+      } else {
+        persisted + streaming
+      }
+    }
+  }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val hasOlderMessages: StateFlow<Boolean> = combine(activeMessageCount, activeMessages) { total, loaded ->
     total > loaded.size
@@ -518,17 +548,55 @@ class PersonalAiViewModel(
 
   init {
     viewModelScope.launch {
-      runAutoCleanupIfEnabled()
+      withContext(Dispatchers.IO) {
+        runCatching { LiteRtLmEngine.ensureNativeLibraryPreloaded() }
+        runCatching { storage.finalizeOrphanedPendingMessages() }
+        runCatching { runAutoCleanupIfEnabled() }
+        refreshCapabilitiesInternal()
+      }
+      runCatching {
+        val initialSettings = settingsRepo.settings.first()
+        if (initialSettings.saveChatHistory) {
+          val savedConvId = settingsRepo.getActiveConversationId()
+          if (savedConvId != null && _activeConversationId.value == null) {
+            val savedConv = storage.getConversation(savedConvId)
+            if (savedConv != null && !savedConv.isArchived) {
+              _activeConversationId.value = savedConv.id
+              _currentRoute.value = AppRoute.CHAT
+            } else {
+              settingsRepo.setActiveConversationId(null)
+            }
+          }
+        } else {
+          settingsRepo.setActiveConversationId(null)
+        }
+      }
       autoProvisionStarterModel()
+    }
+    viewModelScope.launch {
+      connectivity.collect { net ->
+        if (net.isOnline) {
+          maybeAutoDownloadStarterModel()
+        }
+      }
     }
   }
 
-  fun refreshDeviceCapabilities() {
-    _deviceCapabilities.value = DeviceCapabilityChecker.inspect(getApplication())
-    _visionCacheBytes.value = ImageProcessor.calculateVisionCacheBytes(getApplication())
-    _documentStorageBytes.value = DocumentProcessor.calculateStorageBytes(getApplication())
+  private fun refreshCapabilitiesInternal() {
+    val app = getApplication<Application>()
+    _deviceCapabilities.value = DeviceCapabilityChecker.inspect(app)
+    _visionCacheBytes.value = ImageProcessor.calculateVisionCacheBytes(app)
+    _documentStorageBytes.value = DocumentProcessor.calculateStorageBytes(app)
     downloadManager.refreshLocalFiles()
-    refreshStorageBreakdown()
+  }
+
+  fun refreshDeviceCapabilities() {
+    viewModelScope.launch {
+      withContext(Dispatchers.IO) {
+        refreshCapabilitiesInternal()
+      }
+      refreshStorageBreakdown()
+    }
   }
 
   fun refreshStorageBreakdown() {
@@ -574,6 +642,8 @@ class PersonalAiViewModel(
     stopGeneration()
     aiEngine.resetConversationSession()
     _activeConversationId.value = null
+    _streamingMessage.value = null
+    viewModelScope.launch { settingsRepo.setActiveConversationId(null) }
     _draftInput.value = ""
     _pendingAttachments.value = emptyList()
     _omittedHistoryCount.value = 0
@@ -585,6 +655,12 @@ class PersonalAiViewModel(
     stopGeneration()
     aiEngine.resetConversationSession()
     _activeConversationId.value = conversationId
+    _streamingMessage.value = null
+    viewModelScope.launch {
+      if (settings.value.saveChatHistory) {
+        settingsRepo.setActiveConversationId(conversationId)
+      }
+    }
     _messagePageLimit.value = 50
     _omittedHistoryCount.value = 0
     _lastCitedSources.value = null
@@ -1030,29 +1106,36 @@ class PersonalAiViewModel(
   // --- Model Management Actions ---
 
   fun downloadModel(model: AiModelDescriptor) {
-    refreshDeviceCapabilities()
-    val net = connectivity.value
-    if (!net.isOnline) {
-      notifyMessage("Internet connection required to download ${model.name}.")
-      return
-    }
-    val caps = _deviceCapabilities.value
-    downloadManager.startOrResumeDownload(
-      model = model,
-      availableStorageBytes = caps.availableStorageBytes,
-    ) { result ->
-      result.onSuccess {
-        viewModelScope.launch {
-          refreshDeviceCapabilities()
-          if (aiEngine.getModelStatus().loadedModelId == null) {
-            loadModel(model)
-          } else {
-            _snackbarEvents.emit("${model.name} downloaded and verified.")
+    viewModelScope.launch {
+      withContext(Dispatchers.IO) {
+        refreshCapabilitiesInternal()
+      }
+      val net = connectivity.value
+      if (!net.isOnline) {
+        notifyMessage("Internet connection required to download ${model.name}.")
+        return@launch
+      }
+      if (model.id == LocalEngineRegistry.DEFAULT_MODEL_ID) {
+        settingsRepo.setStarterDownloadSuppressed(false)
+      }
+      val caps = _deviceCapabilities.value
+      downloadManager.startOrResumeDownload(
+        model = model,
+        availableStorageBytes = caps.availableStorageBytes,
+      ) { result ->
+        result.onSuccess {
+          viewModelScope.launch {
+            withContext(Dispatchers.IO) { refreshCapabilitiesInternal() }
+            if (isAppInForeground.get() && aiEngine.getModelStatus().loadedModelId == null) {
+              loadModel(model)
+            } else {
+              _snackbarEvents.emit("${model.name} downloaded and verified.")
+            }
           }
-        }
-      }.onFailure { err ->
-        viewModelScope.launch {
-          _snackbarEvents.emit(err.message ?: "Download failed.")
+        }.onFailure { err ->
+          viewModelScope.launch {
+            _snackbarEvents.emit(err.message ?: "Download failed.")
+          }
         }
       }
     }
@@ -1069,45 +1152,89 @@ class PersonalAiViewModel(
     // 1. If a `.litertlm` file is pre-bundled inside `assets/models/`, install it offline first.
     val bundledInstalled = downloadManager.installBundledAssetsIfPresent()
     if (bundledInstalled.isNotEmpty()) {
-      refreshDeviceCapabilities()
+      withContext(Dispatchers.IO) { refreshCapabilitiesInternal() }
       settingsRepo.setStarterModelSetupDone(true)
-      val loadResult = ensureLocalModelReady()
-      loadResult.onFailure { err ->
-        _snackbarEvents.emit(err.message ?: "Unable to load pre-installed model.")
+      settingsRepo.setStarterDownloadSuppressed(false)
+      if (isAppInForeground.get()) {
+        val loadResult = ensureLocalModelReady()
+        loadResult.onFailure { err ->
+          _snackbarEvents.emit(err.message ?: "Unable to load pre-installed model.")
+        }
       }
       return
     }
 
-    // 2. If any local model already exists on disk, auto-load it into memory immediately.
-    downloadManager.refreshLocalFiles()
+    // 2. If any local model already exists on disk, auto-load it safely into memory if foreground & RAM allow.
+    withContext(Dispatchers.IO) { downloadManager.refreshLocalFiles() }
     val hasLocalModel = availableModels.any { downloadManager.isModelDownloaded(it.id) }
     if (hasLocalModel) {
       settingsRepo.setStarterModelSetupDone(true)
-      ensureLocalModelReady()
+      settingsRepo.setStarterDownloadSuppressed(false)
+      if (isAppInForeground.get()) {
+        ensureLocalModelReady()
+      }
       return
     }
 
-    // 3. On first install with no model yet, auto-download & load the lightweight default model.
-    if (settingsRepo.isStarterModelSetupDone()) return
-    val net = connectivityMonitor.currentStatus()
-    if (!net.isOnline) return
+    // 3. On fresh install/reinstall with no local model yet, automatically download the default model.
+    maybeAutoDownloadStarterModel()
+  }
 
-    val starter = LocalEngineRegistry.findById(LocalEngineRegistry.DEFAULT_MODEL_ID)
-    val caps = DeviceCapabilityChecker.inspect(getApplication())
-    _deviceCapabilities.value = caps
-    val requiredSpace = starter.expectedSizeBytes + 256L * 1024L * 1024L
-    if (caps.availableStorageBytes < requiredSpace) return
+  private suspend fun maybeAutoDownloadStarterModel() {
+    autoProvisionMutex.withLock {
+      if (settingsRepo.isStarterDownloadSuppressed()) return
+      if (availableModels.any { downloadManager.isModelDownloaded(it.id) }) return
 
-    downloadManager.startOrResumeDownload(
-      model = starter,
-      availableStorageBytes = caps.availableStorageBytes,
-    ) { result ->
-      result.onSuccess {
-        viewModelScope.launch {
-          settingsRepo.setStarterModelSetupDone(true)
-          refreshDeviceCapabilities()
-          if (aiEngine.getModelStatus().loadedModelId == null) {
-            loadModel(starter)
+      val starter = LocalEngineRegistry.findById(LocalEngineRegistry.DEFAULT_MODEL_ID)
+      val currentDownloadState = downloadStates.value[starter.id]?.state
+      if (currentDownloadState == ModelInstallStatus.DOWNLOADING ||
+        currentDownloadState == ModelInstallStatus.VERIFYING ||
+        currentDownloadState == ModelInstallStatus.DOWNLOADED
+      ) {
+        return
+      }
+
+      val net = connectivityMonitor.currentStatus()
+      if (!net.isOnline) return
+
+      val caps = withContext(Dispatchers.IO) {
+        refreshCapabilitiesInternal()
+        _deviceCapabilities.value
+      }
+      val partLength = downloadStates.value[starter.id]?.downloadedBytes ?: 0L
+      val remainingNeeded = (starter.expectedSizeBytes - partLength).coerceAtLeast(0L) + 256L * 1024L * 1024L
+      if (caps.availableStorageBytes < remainingNeeded) {
+        if (lowStorageWarningShown.compareAndSet(false, true)) {
+          _snackbarEvents.emit(
+            "Need ${FormatUtils.formatBytes(remainingNeeded)} free storage to auto-download ${starter.name}."
+          )
+        }
+        return
+      }
+
+      if (autoDownloadAnnounced.compareAndSet(false, true)) {
+        _snackbarEvents.emit("Auto-downloading default AI model (${starter.name})…")
+      }
+
+      downloadManager.startOrResumeDownload(
+        model = starter,
+        availableStorageBytes = caps.availableStorageBytes,
+      ) { result ->
+        result.onSuccess {
+          viewModelScope.launch {
+            settingsRepo.setStarterModelSetupDone(true)
+            withContext(Dispatchers.IO) { refreshCapabilitiesInternal() }
+            if (isAppInForeground.get() && aiEngine.getModelStatus().loadedModelId == null) {
+              loadModel(starter)
+            } else {
+              _snackbarEvents.emit("${starter.name} ready! Tap Load in AI Models when ready to chat.")
+            }
+          }
+        }.onFailure { err ->
+          viewModelScope.launch {
+            _snackbarEvents.emit(
+              err.message ?: "Auto-download paused — open AI Models to resume ${starter.name}."
+            )
           }
         }
       }
@@ -1118,6 +1245,9 @@ class PersonalAiViewModel(
     downloadManager.pauseDownload(modelId)
     viewModelScope.launch {
       settingsRepo.setStarterModelSetupDone(true)
+      if (modelId == LocalEngineRegistry.DEFAULT_MODEL_ID) {
+        settingsRepo.setStarterDownloadSuppressed(true)
+      }
     }
     notifyMessage("Download paused.")
   }
@@ -1125,18 +1255,22 @@ class PersonalAiViewModel(
   fun deleteModel(model: AiModelDescriptor) {
     viewModelScope.launch {
       settingsRepo.setStarterModelSetupDone(true)
+      if (model.id == LocalEngineRegistry.DEFAULT_MODEL_ID) {
+        settingsRepo.setStarterDownloadSuppressed(true)
+      }
       if (aiEngine.getModelStatus().loadedModelId == model.id) {
         aiEngine.unloadModel()
       }
       downloadManager.deleteModel(model.id)
-      refreshDeviceCapabilities()
+      withContext(Dispatchers.IO) { refreshCapabilitiesInternal() }
+      refreshStorageBreakdown()
       _snackbarEvents.emit("Deleted ${model.name} from device storage.")
     }
   }
 
   fun loadModel(model: AiModelDescriptor) {
     viewModelScope.launch {
-      refreshDeviceCapabilities()
+      withContext(Dispatchers.IO) { refreshCapabilitiesInternal() }
       val localPath = downloadManager.getLocalModelPath(model.id)
       if (localPath == null) {
         _snackbarEvents.emit("Download ${model.name} before loading.")
@@ -1158,7 +1292,7 @@ class PersonalAiViewModel(
         contextLength = s.contextLength,
         preferGpu = s.preferGpuBackend,
       )
-      val result = aiEngine.loadModel(model, localPath, config)
+      val result = aiEngine.loadModel(model, localPath, config, requireVision = false)
       _snackbarEvents.emit(result.message)
     }
   }
@@ -1172,7 +1306,7 @@ class PersonalAiViewModel(
 
   /**
    * Auto-loads the default downloaded model, or falls back to any downloaded compatible
-   * model on disk (preferring a vision model when images are attached).
+   * model on disk (activating vision on-demand only when images are attached).
    */
   private suspend fun ensureLocalModelReady(
     minOutputTokens: Int = 256,
@@ -1205,14 +1339,15 @@ class PersonalAiViewModel(
 
     val (model, localPath) = candidate
     val loadOutcome = aiEngine.loadModel(
-      model,
-      localPath,
-      InferenceConfig(
+      model = model,
+      localFilePath = localPath,
+      config = InferenceConfig(
         temperature = s.temperature,
         maxOutputTokens = s.maxOutputTokens.coerceAtLeast(minOutputTokens),
         contextLength = s.contextLength,
         preferGpu = s.preferGpuBackend,
       ),
+      requireVision = preferVision,
     )
     return if (loadOutcome.success) {
       settingsRepo.setDefaultModelId(model.id)
@@ -1224,6 +1359,7 @@ class PersonalAiViewModel(
 
   fun deleteAllDownloadedModels() {
     viewModelScope.launch {
+      settingsRepo.setStarterDownloadSuppressed(true)
       val loadedId = aiEngine.getModelStatus().loadedModelId
       if (loadedId != null) {
         aiEngine.unloadModel()
@@ -1236,7 +1372,8 @@ class PersonalAiViewModel(
           deletedCount++
         }
       }
-      refreshDeviceCapabilities()
+      withContext(Dispatchers.IO) { refreshCapabilitiesInternal() }
+      refreshStorageBreakdown()
       _snackbarEvents.emit(
         if (deletedCount > 0) "Deleted $deletedCount downloaded model(s) from device storage."
         else "No downloaded AI models to delete."
@@ -1246,7 +1383,8 @@ class PersonalAiViewModel(
 
   fun onLowMemoryTrim() {
     val busyGenerating = _isGenerating.value || _isGeneratingEmail.value || _isGeneratingTool.value
-    if (!busyGenerating && aiEngine.getModelStatus().loadedModelId != null) {
+    val status = aiEngine.getModelStatus()
+    if (!busyGenerating && status.state != EngineConnectionState.LOADING && status.loadedModelId != null) {
       viewModelScope.launch {
         aiEngine.unloadModel()
         _snackbarEvents.emit("Unloaded local model to free system memory.")
@@ -1298,6 +1436,9 @@ class PersonalAiViewModel(
       )
 
       storage.saveMessage(userMessage)
+      if (settings.value.saveChatHistory) {
+        settingsRepo.setActiveConversationId(targetConv.id)
+      }
       // Link any uploaded document attachments to this conversation so follow-up Q&A stays grounded
       attachments.filter { it.type == AttachmentType.DOCUMENT }.forEach { att ->
         storage.getDocumentByAttachmentId(att.id)?.let { doc ->
@@ -1461,8 +1602,8 @@ class PersonalAiViewModel(
         return@launch
       }
 
-      // Foreground-only, minimal-data (~1-5 KB) online quick fact lookup when enabled & online.
-      // Never executes in the background or for chat/coding/letters/math/private docs.
+      // Foreground-only, minimal-data (~1-5 KB) online quick fact lookup runs concurrently with
+      // local model loading when enabled & online. Never runs in background or for chat/coding/letters/math.
       val allowOnlineLookup = !hasImages &&
         !hasAnyDocs &&
         s.onlineQuickFactsEnabled &&
@@ -1470,15 +1611,26 @@ class PersonalAiViewModel(
         connectivityMonitor.currentStatus().isOnline &&
         ChatPromptBuilder.shouldUseOnlineLookup(effectivePrompt, hasAttachments = false)
 
-      val onlineFact = if (allowOnlineLookup) {
-        OnlineKnowledgeFetcher.fetchQuickFact(
-          rawPrompt = effectivePrompt,
-          isAppInForeground = isAppInForeground.get(),
-          isOnline = connectivityMonitor.currentStatus().isOnline,
-          preferHindi = ChatPromptBuilder.prefersDevanagariHindi(effectivePrompt),
-        )
-      } else {
-        null
+      val (onlineFact, readyResult) = coroutineScope {
+        val factDeferred = async(Dispatchers.IO) {
+          if (allowOnlineLookup) {
+            OnlineKnowledgeFetcher.fetchQuickFact(
+              rawPrompt = effectivePrompt,
+              isAppInForeground = isAppInForeground.get(),
+              isOnline = connectivityMonitor.currentStatus().isOnline,
+              preferHindi = ChatPromptBuilder.prefersDevanagariHindi(effectivePrompt),
+            )
+          } else {
+            null
+          }
+        }
+        val readyDeferred = async {
+          ensureLocalModelReady(
+            minOutputTokens = s.maxOutputTokens,
+            preferVision = hasImages,
+          )
+        }
+        factDeferred.await() to readyDeferred.await()
       }
 
       val onlineContextText = if (onlineFact != null) {
@@ -1487,11 +1639,6 @@ class PersonalAiViewModel(
         ""
       }
 
-      // Auto-load default or any downloaded local model (preferring vision if images are attached)
-      val readyResult = ensureLocalModelReady(
-        minOutputTokens = s.maxOutputTokens,
-        preferVision = hasImages,
-      )
       if (readyResult.isFailure) {
         if (onlineFact != null) {
           storage.saveMessage(
@@ -1515,6 +1662,21 @@ class PersonalAiViewModel(
         }
         _isGenerating.value = false
         return@launch
+      }
+
+      val postLoadSupportsVision = aiEngine.getModelStatus().loadedSupportsVision
+      val resolvedPrompt = when {
+        hasImages && ocrCombinedText.isNotBlank() && !postLoadSupportsVision ->
+          buildString {
+            if (prompt.isNotBlank()) append(prompt.trim()).append("\n\n")
+            append("Text read from uploaded image:\n").append(ocrCombinedText)
+          }
+        hasImages && ocrCombinedText.isNotBlank() ->
+          buildString {
+            append(prompt.ifBlank { "Read and solve the question shown in the image." })
+            append("\n\nOCR text (double-check against image):\n").append(ocrCombinedText)
+          }
+        else -> prompt
       }
 
       // If no local model is loaded yet but we got a verified online fact, answer right away!
@@ -1569,7 +1731,7 @@ class PersonalAiViewModel(
       _lastCitedSources.value = docRetrieval?.citedSourcesSummary?.takeIf { it.isNotBlank() }
 
       val chatPlan = ChatPromptBuilder.buildPlan(
-        prompt = effectivePrompt,
+        prompt = resolvedPrompt,
         history = history,
         userTemperature = s.temperature,
         userMaxOutputTokens = s.maxOutputTokens,
@@ -1582,7 +1744,7 @@ class PersonalAiViewModel(
       val memoryBlock = buildString {
         if (s.longTermMemoryEnabled && !chatPlan.suppressMemory) {
           val enabled = storage.getEnabledMemoryEntries()
-          val memoryQuery = listOf(effectivePrompt, chatPlan.activeTopicHint)
+          val memoryQuery = listOf(resolvedPrompt, chatPlan.activeTopicHint)
             .filter { it.isNotBlank() }
             .joinToString(" ")
           val promptKeywords = OnlineKnowledgeFetcher.extractKeywords(memoryQuery).toSet()
@@ -1624,10 +1786,23 @@ class PersonalAiViewModel(
       val historyForEngine = if (chatPlan.isolateTurn) emptyList() else history
 
       val assistantId = UUID.randomUUID().toString()
+      val baseTimestamp = System.currentTimeMillis()
       val buffer = StringBuilder()
+      var lastUiEmitTime = 0L
       var lastPersistTime = 0L
+      var persistedPlaceholder = false
+      var latestBestContent = ""
       var pendingCodeContinuationSource: String? = null
-      var completedWithCodeContinuation = false
+      var finalizedMessage = false
+
+      _streamingMessage.value = ChatMessage(
+        id = assistantId,
+        conversationId = conversationId,
+        role = MessageRole.ASSISTANT,
+        content = "",
+        timestamp = baseTimestamp,
+        status = MessageStatus.PENDING,
+      )
 
       try {
         aiEngine.streamResponse(
@@ -1643,41 +1818,54 @@ class PersonalAiViewModel(
               _streamingSpeedTps.value = event.tokensPerSecond
               _omittedHistoryCount.value = event.omittedHistoryCount
               val now = System.currentTimeMillis()
-              if (now - lastPersistTime >= 120L) {
-                storage.updateMessage(
-                  ChatMessage(
-                    id = assistantId,
-                    conversationId = conversationId,
-                    role = MessageRole.ASSISTANT,
-                    content = buffer.toString(),
-                    status = MessageStatus.PENDING,
-                  )
+              if (now - lastUiEmitTime >= 75L || !persistedPlaceholder) {
+                val currentText = buffer.toString()
+                latestBestContent = currentText
+                val snapshot = ChatMessage(
+                  id = assistantId,
+                  conversationId = conversationId,
+                  role = MessageRole.ASSISTANT,
+                  content = currentText,
+                  timestamp = baseTimestamp,
+                  status = MessageStatus.PENDING,
                 )
-                lastPersistTime = now
+                _streamingMessage.value = snapshot
+                lastUiEmitTime = now
+                if (!persistedPlaceholder || now - lastPersistTime >= 2500L) {
+                  if (!persistedPlaceholder) {
+                    storage.saveMessage(snapshot)
+                    persistedPlaceholder = true
+                  } else {
+                    storage.updateMessage(snapshot)
+                  }
+                  lastPersistTime = now
+                }
               }
             }
             is LocalInferenceEvent.Completed -> {
               _streamingSpeedTps.value = event.tokensPerSecond
               _omittedHistoryCount.value = event.omittedHistoryCount
               val rawFinal = event.fullText.ifBlank { buffer.toString() }
+              latestBestContent = rawFinal
               if (chatPlan.taskKind == com.example.data.chat.ChatTaskKind.CODING &&
                 AnswerVerificationEngine.needsCodeContinuation(rawFinal) &&
                 rawFinal.length >= 40
               ) {
                 pendingCodeContinuationSource = rawFinal
-                storage.updateMessage(
-                  ChatMessage(
-                    id = assistantId,
-                    conversationId = conversationId,
-                    role = MessageRole.ASSISTANT,
-                    content = rawFinal,
-                    status = MessageStatus.PENDING,
-                  )
+                val pendingMsg = ChatMessage(
+                  id = assistantId,
+                  conversationId = conversationId,
+                  role = MessageRole.ASSISTANT,
+                  content = rawFinal,
+                  timestamp = baseTimestamp,
+                  status = MessageStatus.PENDING,
                 )
+                _streamingMessage.value = pendingMsg
+                storage.updateMessage(pendingMsg)
+                persistedPlaceholder = true
               } else {
-                completedWithCodeContinuation = true
                 val verification = AnswerVerificationEngine.verifyAndRefine(
-                  analysis = chatPlan.analysis ?: QuestionUnderstandingEngine.analyze(effectivePrompt, history, hasImages, hasAnyDocs),
+                  analysis = chatPlan.analysis ?: QuestionUnderstandingEngine.analyze(resolvedPrompt, history, hasImages, hasAnyDocs),
                   generatedText = rawFinal,
                   verifiedSolution = chatPlan.verifiedSolution,
                   usedOnlineContext = onlineContextText.isNotBlank(),
@@ -1689,15 +1877,18 @@ class PersonalAiViewModel(
                 } else {
                   verification.refinedAnswer
                 }
+                _streamingMessage.value = null
                 storage.updateMessage(
                   ChatMessage(
                     id = assistantId,
                     conversationId = conversationId,
                     role = MessageRole.ASSISTANT,
                     content = finalContent,
+                    timestamp = baseTimestamp,
                     status = MessageStatus.SENT,
                   )
                 )
+                finalizedMessage = true
                 if (conversationDocs.size == 1 &&
                   prompt.contains("summarize", ignoreCase = true) &&
                   finalContent.isNotBlank()
@@ -1709,18 +1900,28 @@ class PersonalAiViewModel(
             is LocalInferenceEvent.Stopped -> {
               val partial = event.partialText.ifBlank { buffer.toString() }
               if (partial.isNotBlank()) {
+                val balanced = AnswerVerificationEngine.balanceOpenCodeFences(partial)
+                latestBestContent = balanced
+                _streamingMessage.value = null
                 storage.updateMessage(
                   ChatMessage(
                     id = assistantId,
                     conversationId = conversationId,
                     role = MessageRole.ASSISTANT,
-                    content = partial,
+                    content = balanced,
+                    timestamp = baseTimestamp,
                     status = MessageStatus.STOPPED,
                   )
                 )
+                finalizedMessage = true
+              } else if (persistedPlaceholder) {
+                _streamingMessage.value = null
+                storage.deleteMessage(assistantId)
+                finalizedMessage = true
               }
             }
             is LocalInferenceEvent.ModelNotReady -> {
+              _streamingMessage.value = null
               storage.saveMessage(
                 ChatMessage(
                   id = assistantId,
@@ -1728,11 +1929,14 @@ class PersonalAiViewModel(
                   role = MessageRole.ASSISTANT,
                   content = event.title,
                   errorDetails = event.detail,
+                  timestamp = baseTimestamp,
                   status = MessageStatus.ENGINE_NOT_READY,
                 )
               )
+              finalizedMessage = true
             }
             is LocalInferenceEvent.Error -> {
+              _streamingMessage.value = null
               storage.saveMessage(
                 ChatMessage(
                   id = assistantId,
@@ -1740,99 +1944,181 @@ class PersonalAiViewModel(
                   role = MessageRole.ASSISTANT,
                   content = event.title,
                   errorDetails = event.detail,
+                  timestamp = baseTimestamp,
                   status = MessageStatus.ERROR,
                 )
               )
+              finalizedMessage = true
             }
           }
         }
 
-        // Single automatic continuation pass when generated code was cut off mid-block or mid-brace
-        val truncatedCode = pendingCodeContinuationSource
-        if (truncatedCode != null && !completedWithCodeContinuation) {
-          val tailSnippet = truncatedCode.takeLast(520)
-          val contPrompt = "Continue this exact code from where it stopped. Output ONLY the remaining lines needed to finish the program and close all braces and the ``` fence. Do NOT restart or repeat earlier lines:\n\n$tailSnippet"
-          val contConfig = inferenceConfig.copy(
-            temperature = 0.2f,
-            maxOutputTokens = if (effectiveContextWindow <= 1536) 520 else 768,
-            systemInstruction = "Continue the unfinished code directly from the exact last line and close every brace and ``` fence. Do not restart.",
-            memoryContext = "",
-            forceFreshSession = true,
-          )
-          val contBuf = StringBuilder()
-          aiEngine.streamResponse(
-            conversationId = conversationId,
-            prompt = contPrompt,
-            history = emptyList(),
-            config = contConfig,
-          ).collect { ev ->
-            when (ev) {
-              is LocalInferenceEvent.Token -> {
-                contBuf.append(ev.chunk)
-                _streamingSpeedTps.value = ev.tokensPerSecond
-              }
-              is LocalInferenceEvent.Completed -> {
-                val merged = AnswerVerificationEngine.mergeCodeContinuation(
-                  truncatedCode,
-                  ev.fullText.ifBlank { contBuf.toString() },
-                )
-                val verification = AnswerVerificationEngine.verifyAndRefine(
-                  analysis = chatPlan.analysis ?: QuestionUnderstandingEngine.analyze(effectivePrompt, history, hasImages, hasAnyDocs),
-                  generatedText = merged,
-                  verifiedSolution = chatPlan.verifiedSolution,
-                  usedOnlineContext = onlineContextText.isNotBlank(),
-                  hasDocContext = conversationDocs.isNotEmpty(),
-                  activeTopicHint = chatPlan.activeTopicHint,
-                )
-                storage.updateMessage(
-                  ChatMessage(
-                    id = assistantId,
-                    conversationId = conversationId,
-                    role = MessageRole.ASSISTANT,
-                    content = verification.refinedAnswer,
-                    status = MessageStatus.SENT,
-                  )
-                )
-              }
-              is LocalInferenceEvent.Stopped -> {
-                val merged = AnswerVerificationEngine.mergeCodeContinuation(
-                  truncatedCode,
-                  ev.partialText.ifBlank { contBuf.toString() },
-                )
-                storage.updateMessage(
-                  ChatMessage(
-                    id = assistantId,
-                    conversationId = conversationId,
-                    role = MessageRole.ASSISTANT,
-                    content = merged,
-                    status = MessageStatus.STOPPED,
-                  )
-                )
-              }
-              else -> {
-                val verification = AnswerVerificationEngine.verifyAndRefine(
-                  analysis = chatPlan.analysis ?: QuestionUnderstandingEngine.analyze(effectivePrompt, history, hasImages, hasAnyDocs),
-                  generatedText = truncatedCode,
-                  verifiedSolution = chatPlan.verifiedSolution,
-                  usedOnlineContext = onlineContextText.isNotBlank(),
-                  hasDocContext = conversationDocs.isNotEmpty(),
-                  activeTopicHint = chatPlan.activeTopicHint,
-                )
-                storage.updateMessage(
-                  ChatMessage(
-                    id = assistantId,
-                    conversationId = conversationId,
-                    role = MessageRole.ASSISTANT,
-                    content = verification.refinedAnswer,
-                    status = MessageStatus.SENT,
-                  )
-                )
+        // Up to 3 adaptive continuation passes for long or multi-file coding answers
+        var workingCode = pendingCodeContinuationSource
+        if (workingCode != null && !finalizedMessage) {
+          var pass = 1
+          while (
+            pass <= 3 &&
+            AnswerVerificationEngine.needsCodeContinuation(workingCode!!) &&
+            workingCode.length >= 40
+          ) {
+            val currentSource = workingCode
+            val tailSnippet = currentSource.takeLast(1200)
+            val contPrompt =
+              "Continue this exact code cleanly from where it stopped. " +
+                "Output ONLY the remaining lines and closing markdown ``` fence. " +
+                "Do NOT restart, summarize, or repeat earlier lines:\n\n$tailSnippet"
+            val contConfig = inferenceConfig.copy(
+              temperature = 0.2f,
+              maxOutputTokens = if (effectiveContextWindow <= 1536) 560 else 1536,
+              systemInstruction = "Continue the unfinished code directly from the last line. Complete all remaining functions/classes cleanly and close every brace and ``` fence. Do not restart.",
+              memoryContext = "",
+              forceFreshSession = true,
+            )
+            val contBuf = StringBuilder()
+            var passCompletedText: String? = null
+            var passStoppedText: String? = null
+            var passLastUiTime = 0L
+
+            aiEngine.streamResponse(
+              conversationId = conversationId,
+              prompt = contPrompt,
+              history = emptyList(),
+              config = contConfig,
+            ).collect { ev ->
+              when (ev) {
+                is LocalInferenceEvent.Token -> {
+                  contBuf.append(ev.chunk)
+                  _streamingSpeedTps.value = ev.tokensPerSecond
+                  val now = System.currentTimeMillis()
+                  if (now - passLastUiTime >= 75L) {
+                    val liveMerged = AnswerVerificationEngine.mergeCodeContinuation(currentSource, contBuf.toString())
+                    latestBestContent = liveMerged
+                    _streamingMessage.value = ChatMessage(
+                      id = assistantId,
+                      conversationId = conversationId,
+                      role = MessageRole.ASSISTANT,
+                      content = liveMerged,
+                      timestamp = baseTimestamp,
+                      status = MessageStatus.PENDING,
+                    )
+                    passLastUiTime = now
+                  }
+                }
+                is LocalInferenceEvent.Completed -> {
+                  passCompletedText = ev.fullText.ifBlank { contBuf.toString() }
+                }
+                is LocalInferenceEvent.Stopped -> {
+                  passStoppedText = ev.partialText.ifBlank { contBuf.toString() }
+                }
+                else -> Unit
               }
             }
+
+            if (passStoppedText != null) {
+              val mergedStopped = AnswerVerificationEngine.balanceOpenCodeFences(
+                AnswerVerificationEngine.mergeCodeContinuation(currentSource, passStoppedText!!)
+              )
+              latestBestContent = mergedStopped
+              _streamingMessage.value = null
+              storage.updateMessage(
+                ChatMessage(
+                  id = assistantId,
+                  conversationId = conversationId,
+                  role = MessageRole.ASSISTANT,
+                  content = mergedStopped,
+                  timestamp = baseTimestamp,
+                  status = MessageStatus.STOPPED,
+                )
+              )
+              finalizedMessage = true
+              break
+            }
+
+            val contChunk = passCompletedText ?: contBuf.toString()
+            if (contChunk.count { !it.isWhitespace() } < 12) break
+            val merged = AnswerVerificationEngine.mergeCodeContinuation(currentSource, contChunk)
+            if (merged.length <= currentSource.length + 8) break
+            workingCode = merged
+            latestBestContent = merged
+            _streamingMessage.value = ChatMessage(
+              id = assistantId,
+              conversationId = conversationId,
+              role = MessageRole.ASSISTANT,
+              content = merged,
+              timestamp = baseTimestamp,
+              status = MessageStatus.PENDING,
+            )
+            storage.updateMessage(
+              ChatMessage(
+                id = assistantId,
+                conversationId = conversationId,
+                role = MessageRole.ASSISTANT,
+                content = merged,
+                timestamp = baseTimestamp,
+                status = MessageStatus.PENDING,
+              )
+            )
+            pass++
+          }
+
+          if (!finalizedMessage && workingCode != null) {
+            val balanced = AnswerVerificationEngine.balanceOpenCodeFences(workingCode)
+            val verification = AnswerVerificationEngine.verifyAndRefine(
+              analysis = chatPlan.analysis ?: QuestionUnderstandingEngine.analyze(resolvedPrompt, history, hasImages, hasAnyDocs),
+              generatedText = balanced,
+              verifiedSolution = chatPlan.verifiedSolution,
+              usedOnlineContext = onlineContextText.isNotBlank(),
+              hasDocContext = conversationDocs.isNotEmpty(),
+              activeTopicHint = chatPlan.activeTopicHint,
+            )
+            val finalContent = if (hasImages && ocrWarnings.isNotEmpty()) {
+              "> *OCR caution: ${ocrWarnings.distinct().joinToString(" ")} Please double-check the extracted numbers.*\n\n${verification.refinedAnswer}"
+            } else {
+              verification.refinedAnswer
+            }
+            _streamingMessage.value = null
+            storage.updateMessage(
+              ChatMessage(
+                id = assistantId,
+                conversationId = conversationId,
+                role = MessageRole.ASSISTANT,
+                content = finalContent,
+                timestamp = baseTimestamp,
+                status = MessageStatus.SENT,
+              )
+            )
+            finalizedMessage = true
           }
         }
+      } catch (cancelEx: kotlinx.coroutines.CancellationException) {
+        withContext(NonCancellable) {
+          if (!finalizedMessage) {
+            val partial = latestBestContent.ifBlank { buffer.toString() }
+            if (partial.isNotBlank()) {
+              val balanced = AnswerVerificationEngine.balanceOpenCodeFences(partial)
+              storage.updateMessage(
+                ChatMessage(
+                  id = assistantId,
+                  conversationId = conversationId,
+                  role = MessageRole.ASSISTANT,
+                  content = balanced,
+                  timestamp = baseTimestamp,
+                  status = MessageStatus.STOPPED,
+                )
+              )
+            } else if (persistedPlaceholder) {
+              storage.deleteMessage(assistantId)
+            }
+            finalizedMessage = true
+          }
+        }
+        throw cancelEx
       } finally {
-        _isGenerating.value = false
+        withContext(NonCancellable) {
+          _streamingMessage.value = null
+          _isGenerating.value = false
+        }
       }
     }
   }
@@ -1867,6 +2153,7 @@ class PersonalAiViewModel(
       storage.setConversationArchived(conversation.id, next)
       if (next && _activeConversationId.value == conversation.id) {
         _activeConversationId.value = null
+        settingsRepo.setActiveConversationId(null)
         aiEngine.resetConversationSession()
         if (_currentRoute.value == AppRoute.CHAT) {
           _currentRoute.value = AppRoute.HOME
@@ -1921,6 +2208,7 @@ class PersonalAiViewModel(
       storage.deleteConversation(conversationId)
       if (_activeConversationId.value == conversationId) {
         _activeConversationId.value = null
+        settingsRepo.setActiveConversationId(null)
         aiEngine.resetConversationSession()
         if (_currentRoute.value == AppRoute.CHAT) {
           _currentRoute.value = AppRoute.HOME
@@ -1936,6 +2224,8 @@ class PersonalAiViewModel(
       AttachmentUtils.clearAttachmentFiles(getApplication())
       ImageProcessor.clearAllThumbnailsAndVisionCache(getApplication())
       _activeConversationId.value = null
+      _streamingMessage.value = null
+      settingsRepo.setActiveConversationId(null)
       aiEngine.resetConversationSession()
       refreshDeviceCapabilities()
       _currentRoute.value = AppRoute.HOME
@@ -2016,6 +2306,7 @@ class PersonalAiViewModel(
           val activeId = _activeConversationId.value
           if (activeId != null && storage.getConversation(activeId) == null) {
             _activeConversationId.value = null
+            settingsRepo.setActiveConversationId(null)
             aiEngine.resetConversationSession()
           }
           refreshStorageBreakdown()
@@ -2096,9 +2387,28 @@ class PersonalAiViewModel(
 
   fun setDefaultModel(modelId: String) {
     viewModelScope.launch {
-      settingsRepo.setDefaultModelId(modelId)
       val model = LocalEngineRegistry.findById(modelId)
-      _snackbarEvents.emit("Selected ${model.name} as default model.")
+      settingsRepo.setDefaultModelId(model.id)
+      val localPath = downloadManager.getLocalModelPath(model.id)
+      if (localPath != null && aiEngine.getModelStatus().loadedModelId != model.id) {
+        loadModel(model)
+      } else {
+        _snackbarEvents.emit("Selected ${model.name} as default model.")
+      }
+    }
+  }
+
+  fun switchActiveModel(model: AiModelDescriptor) {
+    viewModelScope.launch {
+      settingsRepo.setDefaultModelId(model.id)
+      val localPath = downloadManager.getLocalModelPath(model.id)
+      if (localPath != null) {
+        loadModel(model)
+      } else {
+        _snackbarEvents.emit("Selected ${model.name} as default. Download it in AI Models to use offline.")
+        _currentRoute.value = AppRoute.MODELS
+        refreshDeviceCapabilities()
+      }
     }
   }
 
@@ -2120,7 +2430,14 @@ class PersonalAiViewModel(
   }
 
   fun setSaveChatHistory(enabled: Boolean) {
-    viewModelScope.launch { settingsRepo.setSaveChatHistory(enabled) }
+    viewModelScope.launch {
+      settingsRepo.setSaveChatHistory(enabled)
+      if (!enabled) {
+        settingsRepo.setActiveConversationId(null)
+      } else {
+        settingsRepo.setActiveConversationId(_activeConversationId.value)
+      }
+    }
   }
 
   fun setLongTermMemoryEnabled(enabled: Boolean) {
@@ -3083,7 +3400,7 @@ class PersonalAiViewModel(
             else -> s.temperature.coerceAtMost(0.8f)
           },
           maxOutputTokens = if (toolId == AiToolId.CODING) {
-            s.maxOutputTokens.coerceAtLeast(896)
+            s.maxOutputTokens.coerceAtLeast(1536).coerceAtMost(3072)
           } else {
             s.maxOutputTokens.coerceAtLeast(640)
           },
@@ -3239,6 +3556,9 @@ class PersonalAiViewModel(
         )
       )
       _activeConversationId.value = conv.id
+      if (settings.value.saveChatHistory) {
+        settingsRepo.setActiveConversationId(conv.id)
+      }
       _currentRoute.value = AppRoute.CHAT
       _snackbarEvents.emit("Opened in chat — ask follow-up questions anytime.")
     }

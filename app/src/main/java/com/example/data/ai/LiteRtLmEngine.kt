@@ -59,17 +59,20 @@ class LiteRtLmEngine(
   private val lifecycleScope = CoroutineScope(SupervisorJob() + engineDispatcher)
   private val mutex = Mutex()
 
-  private var engine: Engine? = null
-  private var activeConversation: Conversation? = null
-  private var loadedModel: AiModelDescriptor? = null
-  private var loadedModelPath: String? = null
-  private var loadedBackendName: String = "CPU"
-  private var loadedVisionBackendName: String? = null
-  private var loadedContextLength: Int = 2048
+  @Volatile private var engine: Engine? = null
+  @Volatile private var activeConversation: Conversation? = null
+  @Volatile private var loadedModel: AiModelDescriptor? = null
+  @Volatile private var loadedModelPath: String? = null
+  @Volatile private var loadedSupportsVision: Boolean = false
+  @Volatile private var loadedBackendName: String = "CPU"
+  @Volatile private var loadedVisionBackendName: String? = null
+  @Volatile private var loadedContextLength: Int = 2048
   private var activeConversationId: String? = null
   private var activeConfigSignature: String? = null
   private var activeEstimatedKvTokens: Int = 0
 
+  private val convLifecycleLock = Any()
+  private val currentTurnCancelDispatched = AtomicBoolean(false)
   private val isStreaming = AtomicBoolean(false)
   private val stopRequested = AtomicBoolean(false)
 
@@ -97,35 +100,47 @@ class LiteRtLmEngine(
     model: AiModelDescriptor,
     localFilePath: String,
     config: InferenceConfig,
-  ): LoadModelResult = loadModel(model, localFilePath, config)
+    requireVision: Boolean,
+  ): LoadModelResult = loadModel(model, localFilePath, config, requireVision)
 
   override suspend fun loadModel(
     model: AiModelDescriptor,
     localFilePath: String,
     config: InferenceConfig,
+    requireVision: Boolean,
   ): LoadModelResult = withContext(engineDispatcher) {
     mutex.withLock {
+      if (!DeviceCapabilityChecker.isArm64Device()) {
+        return@withLock failLoadWithMessage(
+          model = model,
+          isDownloaded = File(localFilePath).exists(),
+          readable = "On-device Gemma 4 requires a 64-bit ARM (arm64-v8a) device.",
+        )
+      }
+
       ensureNativeLibraryPreloaded()
       val file = File(localFilePath)
       if (!file.exists() || file.length() <= 1024L * 1024L) {
-        val msg = "Model file is missing or incomplete. Please download ${model.name} first."
-        _status.value = EngineStatus(
-          state = EngineConnectionState.ERROR,
-          activeModelId = model.id,
-          activeModelName = model.name,
-          loadedModelId = null,
+        return@withLock failLoadWithMessage(
+          model = model,
           isDownloaded = file.exists(),
-          detailMessage = msg,
+          readable = "Model file is missing or incomplete. Please download ${model.name} first.",
         )
-        return@withLock LoadModelResult(success = false, modelId = model.id, message = msg)
       }
 
-      // Skip reload if exact same file & effective context length are already active
-      val requestedMaxTokens = minOf(config.contextLength, model.contextWindowTokens)
+      val safeMaxTokens = DeviceCapabilityChecker.safeMaxContextTokens(
+        context = context,
+        requestedTokens = config.contextLength,
+        modelMaxTokens = model.contextWindowTokens,
+      )
+      var wantVision = requireVision && model.supportsVision
+
+      // Skip reload if exact same file, context cap, and vision readiness are already active
       if (
         engine != null &&
         loadedModelPath == file.absolutePath &&
-        loadedContextLength == requestedMaxTokens
+        loadedContextLength == safeMaxTokens &&
+        (!wantVision || loadedSupportsVision)
       ) {
         return@withLock LoadModelResult(
           success = true,
@@ -135,11 +150,35 @@ class LiteRtLmEngine(
         )
       }
 
-      // Unload previous model safely before allocating a new one
+      // Unload previous model safely before checking free RAM & allocating a new one
+      val hadLoadedEngine = engine != null
       releaseInternal()
+      if (hadLoadedEngine) {
+        System.gc()
+        delay(150)
+      }
 
-      val hasGpuSupport = DeviceCapabilityChecker.hasOpenClLibrary()
-      val tryGpu = config.preferGpu && model.supportsGpu && hasGpuSupport
+      var ramCheck = DeviceCapabilityChecker.hasEnoughRamToLoadModel(context, model, wantVision)
+      if (!ramCheck.canLoad) {
+        System.gc()
+        delay(180)
+        ramCheck = DeviceCapabilityChecker.hasEnoughRamToLoadModel(context, model, wantVision)
+      }
+      if (!ramCheck.canLoad && wantVision) {
+        wantVision = false
+        ramCheck = DeviceCapabilityChecker.hasEnoughRamToLoadModel(context, model, false)
+      }
+      if (!ramCheck.canLoad) {
+        return@withLock failLoadWithMessage(
+          model = model,
+          isDownloaded = true,
+          readable = "Low free RAM (${ramCheck.availableMb} MB free, ~${ramCheck.requiredMb} MB needed) to load ${model.name} safely. Close background apps and tap Load.",
+        )
+      }
+
+      val gpuSafe = DeviceCapabilityChecker.isGpuBackendSafe(context)
+      val tryGpu = config.preferGpu && model.supportsGpu && gpuSafe
+      val cpuForcedDueToRam = config.preferGpu && model.supportsGpu && !gpuSafe
 
       _status.value = EngineStatus(
         state = EngineConnectionState.LOADING,
@@ -151,9 +190,8 @@ class LiteRtLmEngine(
         detailMessage = "Loading ${model.name} into memory…",
       )
 
-      val maxTokens = minOf(config.contextLength, model.contextWindowTokens)
-      var fellBackToCpu = false
-      var loadedVision = model.supportsVision
+      var fellBackToCpu = cpuForcedDueToRam
+      var loadedVision = wantVision
 
       val initOutcome = run {
         if (tryGpu) {
@@ -161,12 +199,12 @@ class LiteRtLmEngine(
             tryInitEngine(
               absolutePath = file.absolutePath,
               backend = Backend.GPU(),
-              visionBackend = if (model.supportsVision) Backend.GPU() else null,
-              maxNumTokens = maxTokens,
+              visionBackend = if (wantVision) Backend.GPU() else null,
+              maxNumTokens = safeMaxTokens,
             )
           }
           if (gpuResult.isSuccess) {
-            return@run Triple(gpuResult.getOrThrow(), "GPU", if (model.supportsVision) "GPU" else null)
+            return@run Triple(gpuResult.getOrThrow(), "GPU", if (wantVision) "GPU" else null)
           }
           fellBackToCpu = true
         }
@@ -176,12 +214,12 @@ class LiteRtLmEngine(
           tryInitEngine(
             absolutePath = file.absolutePath,
             backend = Backend.CPU(threadCount = cpuThreads),
-            visionBackend = if (model.supportsVision) Backend.CPU(threadCount = cpuThreads) else null,
-            maxNumTokens = maxTokens,
+            visionBackend = if (wantVision) Backend.CPU(threadCount = cpuThreads) else null,
+            maxNumTokens = safeMaxTokens,
           )
         }
         if (cpuResult.isSuccess) {
-          return@run Triple(cpuResult.getOrThrow(), "CPU", if (model.supportsVision) "CPU" else null)
+          return@run Triple(cpuResult.getOrThrow(), "CPU", if (wantVision) "CPU" else null)
         }
 
         val firstCpuErr = cpuResult.exceptionOrNull()!!
@@ -192,24 +230,24 @@ class LiteRtLmEngine(
             tryInitEngine(
               absolutePath = file.absolutePath,
               backend = Backend.CPU(threadCount = cpuThreads),
-              visionBackend = if (model.supportsVision) Backend.CPU(threadCount = cpuThreads) else null,
-              maxNumTokens = maxTokens,
+              visionBackend = if (wantVision) Backend.CPU(threadCount = cpuThreads) else null,
+              maxNumTokens = safeMaxTokens,
             )
           }
           if (retryResult.isSuccess) {
-            return@run Triple(retryResult.getOrThrow(), "CPU", if (model.supportsVision) "CPU" else null)
+            return@run Triple(retryResult.getOrThrow(), "CPU", if (wantVision) "CPU" else null)
           }
         }
 
         // If vision sub-model initialization fails on constrained hardware, fall back to text-only
         // so Chat and all 15 AI Tools remain usable offline.
-        if (model.supportsVision) {
+        if (wantVision) {
           val textOnlyResult = runCatching {
             tryInitEngine(
               absolutePath = file.absolutePath,
               backend = Backend.CPU(threadCount = cpuThreads),
               visionBackend = null,
-              maxNumTokens = maxTokens,
+              maxNumTokens = safeMaxTokens,
             )
           }
           if (textOnlyResult.isSuccess) {
@@ -224,16 +262,19 @@ class LiteRtLmEngine(
       engine = initOutcome.first
       loadedModel = model
       loadedModelPath = file.absolutePath
+      loadedSupportsVision = loadedVision
       loadedBackendName = initOutcome.second
       loadedVisionBackendName = initOutcome.third
-      loadedContextLength = maxTokens
+      loadedContextLength = safeMaxTokens
       activeConversationId = null
       activeConfigSignature = null
 
-      val modeLabel = if (loadedVision) "Vision + Text" else "Text only"
+      val modeLabel = if (loadedVision) "Vision + Text" else "Text (OCR ready)"
       val loadMsg = when {
-        model.supportsVision && !loadedVision ->
-          "${model.name} (Text only) loaded on CPU. Vision backend unavailable; OCR still works for images."
+        model.supportsVision && wantVision && !loadedVision ->
+          "${model.name} (Text mode) loaded on CPU. Vision sub-model skipped to protect RAM; OCR still works."
+        cpuForcedDueToRam ->
+          "${model.name} ($modeLabel) loaded in Safe CPU mode for device stability."
         fellBackToCpu ->
           "${model.name} ($modeLabel) loaded on CPU (GPU backend unavailable on this device)."
         else ->
@@ -306,14 +347,24 @@ class LiteRtLmEngine(
       raw.contains("cache", ignoreCase = true)
   }
 
-  private fun failLoad(model: AiModelDescriptor, error: Throwable): LoadModelResult {
-    val readable = mapErrorMessage(error, model.name)
+  private fun failLoad(model: AiModelDescriptor, error: Throwable): LoadModelResult =
+    failLoadWithMessage(
+      model = model,
+      isDownloaded = true,
+      readable = mapErrorMessage(error, model.name),
+    )
+
+  private fun failLoadWithMessage(
+    model: AiModelDescriptor,
+    isDownloaded: Boolean,
+    readable: String,
+  ): LoadModelResult {
     _status.value = EngineStatus(
       state = EngineConnectionState.ERROR,
       activeModelId = model.id,
       activeModelName = model.name,
       loadedModelId = null,
-      isDownloaded = true,
+      isDownloaded = isDownloaded,
       detailMessage = readable,
     )
     return LoadModelResult(
@@ -351,7 +402,7 @@ class LiteRtLmEngine(
 
   override suspend fun stopGeneration() {
     stopRequested.set(true)
-    runCatching { activeConversation?.cancelProcess() }
+    cancelActiveConversationOnce()
   }
 
   override suspend fun generateResponse(
@@ -410,7 +461,27 @@ class LiteRtLmEngine(
       return@flow
     }
 
+    var resolvedEngine = currentEngine
+    var resolvedVisionEnabled = loadedSupportsVision
+    val resolvedModelPath = loadedModelPath
+    if (validImagePaths.isNotEmpty() && currentModel.supportsVision && !resolvedVisionEnabled && resolvedModelPath != null) {
+      val visionRamCheck = DeviceCapabilityChecker.hasEnoughRamToLoadModel(context, currentModel, includeVision = true)
+      if (visionRamCheck.canLoad) {
+        val upgradeRes = loadModel(currentModel, resolvedModelPath, config, requireVision = true)
+        if (!upgradeRes.success && engine == null) {
+          // Restore lightweight text-only mode if vision initialization couldn't complete
+          loadModel(currentModel, resolvedModelPath, config, requireVision = false)
+        }
+        resolvedEngine = engine ?: run {
+          emit(LocalInferenceEvent.Error("Model reload failed", "Unable to keep ${currentModel.name} in memory."))
+          return@flow
+        }
+        resolvedVisionEnabled = loadedSupportsVision
+      }
+    }
+
     stopRequested.set(false)
+    currentTurnCancelDispatched.set(false)
     isStreaming.set(true)
     val startMs = System.currentTimeMillis()
     val outputBuffer = StringBuilder()
@@ -431,7 +502,7 @@ class LiteRtLmEngine(
         append(mem)
       }
     }
-    val effectiveMaxTokens = minOf(config.contextLength, currentModel.contextWindowTokens)
+    val effectiveMaxTokens = minOf(loadedContextLength, currentModel.contextWindowTokens)
     val systemTokens = ConversationContextManager.estimateTokens(effectiveSystemInstruction) + 24
     val latestPromptTokens = ConversationContextManager.estimateTokens(prompt) + 16
     val maxAllowedOutput = (effectiveMaxTokens - systemTokens - latestPromptTokens - 32).coerceAtLeast(128)
@@ -475,7 +546,7 @@ class LiteRtLmEngine(
             maxOutputToken = cappedOutputTokens,
             thinkingConfig = ThinkingConfig(enableThinking = false, thinkingTokenBudget = 0),
           )
-          currentEngine.createConversation(convConfig).also {
+          resolvedEngine.createConversation(convConfig).also {
             activeConversation = it
             activeConversationId = conversationId
             activeConfigSignature = signature
@@ -493,7 +564,7 @@ class LiteRtLmEngine(
         needsFreshSession = needsFresh,
       )
       val sentTokens = ConversationContextManager.estimateTokens(messageText) + 16
-      val asyncFlow = if (validImagePaths.isNotEmpty() && currentModel.supportsVision) {
+      val asyncFlow = if (validImagePaths.isNotEmpty() && resolvedVisionEnabled) {
         val parts = buildList<Content> {
           validImagePaths.forEach { path -> add(Content.ImageFile(path)) }
           add(Content.Text(messageText.ifBlank { "Describe what you see in the attached image(s)." }))
@@ -508,7 +579,7 @@ class LiteRtLmEngine(
       var hitLoopStop = false
       asyncFlow.collect { chunk ->
         if (stopRequested.get() || hitLoopStop) {
-          runCatching { conv.cancelProcess() }
+          cancelActiveConversationOnce(conv)
           return@collect
         }
         val rawText = chunk.toString()
@@ -517,27 +588,34 @@ class LiteRtLmEngine(
           val text = thinkStripper.consume(rawText)
           if (text.isNotEmpty()) {
             outputBuffer.append(text)
-            val loopDecision = loopGuard.check(outputBuffer)
-            if (loopDecision is LoopCheckResult.StopAndTruncate) {
-              hitLoopStop = true
-              shouldCloseSession = true
-              val safeEnd = loopDecision.cleanLength.coerceIn(0, outputBuffer.length)
-              outputBuffer.setLength(safeEnd)
-              // Trim trailing whitespace/unclosed duplicate fence
-              while (outputBuffer.isNotEmpty() && outputBuffer[outputBuffer.length - 1].isWhitespace()) {
-                outputBuffer.setLength(outputBuffer.length - 1)
-              }
-              runCatching { conv.cancelProcess() }
-              val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(1L)) / 1000f
-              emit(
-                LocalInferenceEvent.Token(
-                  chunk = "",
-                  tokensSoFar = tokenCount,
-                  tokensPerSecond = tokenCount / elapsedSec,
-                  omittedHistoryCount = contextResult.omittedMessageCount,
-                )
+            val shouldRunLoopGuard = tokenCount >= 24 && (
+              tokenCount % 16 == 0 ||
+                text.indexOf('\n') >= 0 ||
+                text.indexOf("```") >= 0
               )
-              return@collect
+            if (shouldRunLoopGuard) {
+              val loopDecision = loopGuard.check(outputBuffer)
+              if (loopDecision is LoopCheckResult.StopAndTruncate) {
+                hitLoopStop = true
+                shouldCloseSession = true
+                val safeEnd = loopDecision.cleanLength.coerceIn(0, outputBuffer.length)
+                outputBuffer.setLength(safeEnd)
+                // Trim trailing whitespace/unclosed duplicate fence
+                while (outputBuffer.isNotEmpty() && outputBuffer[outputBuffer.length - 1].isWhitespace()) {
+                  outputBuffer.setLength(outputBuffer.length - 1)
+                }
+                cancelActiveConversationOnce(conv)
+                val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(1L)) / 1000f
+                emit(
+                  LocalInferenceEvent.Token(
+                    chunk = "",
+                    tokensSoFar = tokenCount,
+                    tokensPerSecond = tokenCount / elapsedSec,
+                    omittedHistoryCount = contextResult.omittedMessageCount,
+                  )
+                )
+                return@collect
+              }
             }
             val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(1L)) / 1000f
             val tps = tokenCount / elapsedSec
@@ -552,7 +630,7 @@ class LiteRtLmEngine(
           }
           if (thinkStripper.hitEndMarker) {
             shouldCloseSession = true
-            runCatching { conv.cancelProcess() }
+            cancelActiveConversationOnce(conv)
             return@collect
           }
         }
@@ -616,7 +694,7 @@ class LiteRtLmEngine(
     } catch (e: CancellationException) {
       shouldCloseSession = true
       val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
-      runCatching { activeConversation?.cancelProcess() }
+      cancelActiveConversationOnce()
       _status.value = _status.value.copy(
         state = EngineConnectionState.READY,
         detailMessage = "${currentModel.name} ready on $loadedBackendName.",
@@ -646,7 +724,7 @@ class LiteRtLmEngine(
   private suspend fun releaseInternal() {
     stopRequested.set(true)
     while (isStreaming.get()) {
-      runCatching { activeConversation?.cancelProcess() }
+      cancelActiveConversationOnce()
       delay(60)
     }
     closeActiveConversation()
@@ -654,17 +732,32 @@ class LiteRtLmEngine(
     engine = null
     loadedModel = null
     loadedModelPath = null
+    loadedSupportsVision = false
     loadedVisionBackendName = null
     activeConfigSignature = null
     runCatching { currentEngine?.close() }
   }
 
+  private fun cancelActiveConversationOnce(targetConv: Conversation? = activeConversation) {
+    synchronized(convLifecycleLock) {
+      val conv = activeConversation
+      if (conv != null && (targetConv == null || targetConv === conv)) {
+        if (currentTurnCancelDispatched.compareAndSet(false, true)) {
+          runCatching { conv.cancelProcess() }
+        }
+      }
+    }
+  }
+
   private fun closeActiveConversation() {
-    val conv = activeConversation
-    activeConversation = null
-    activeConversationId = null
-    activeConfigSignature = null
-    activeEstimatedKvTokens = 0
+    val conv = synchronized(convLifecycleLock) {
+      val c = activeConversation
+      activeConversation = null
+      activeConversationId = null
+      activeConfigSignature = null
+      activeEstimatedKvTokens = 0
+      c
+    }
     runCatching { conv?.close() }
   }
 
@@ -717,8 +810,10 @@ class LiteRtLmEngine(
       }
     }
 
-    internal fun optimalCpuThreadCount(): Int =
-      Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+    internal fun optimalCpuThreadCount(): Int {
+      val cores = Runtime.getRuntime().availableProcessors()
+      return if (cores >= 6) (cores - 2).coerceIn(2, 4) else cores.coerceIn(2, 4)
+    }
   }
 }
 
@@ -872,18 +967,22 @@ internal class RepetitionLoopGuard {
     RegexOption.IGNORE_CASE,
   )
   private val fencedBlockStart = Regex("""^```""")
+  private val normalizeWsRegex = Regex("""\s+""")
 
   fun check(buffer: CharSequence): LoopCheckResult {
+    if (buffer.length < 90) return LoopCheckResult.Ok
     val text = buffer.toString()
-    if (text.length < 90) return LoopCheckResult.Ok
 
-    // 1. Duplicate fenced code block detection (stops immediately on 2nd matching code block)
-    checkDuplicateCodeBlock(text)?.let { return it }
+    // 1. Duplicate fenced code block detection (fast pre-check skips parsing when <2 fences exist)
+    val firstFence = text.indexOf("```")
+    if (firstFence >= 0 && text.indexOf("```", firstFence + 3) >= 0) {
+      checkDuplicateCodeBlock(text)?.let { return it }
+    }
 
     // 2. Repeated line / multi-line block detection
     checkRepeatedLines(text)?.let { return it }
 
-    // 3. Repeated trailing substring (phrase loop, e.g. ABAB with len >= 36)
+    // 3. Repeated trailing substring (phrase loop, e.g. ABAB with len >= 48)
     checkTrailingSubstringLoop(text)?.let { return it }
 
     return LoopCheckResult.Ok
@@ -921,14 +1020,14 @@ internal class RepetitionLoopGuard {
 
     val latest = blocks.last()
     val latestNorm = normalizeCode(text.substring(latest.contentStart.coerceAtMost(text.length), latest.contentEnd.coerceAtMost(text.length)))
-    if (latestNorm.length < 120) return null
+    if (latestNorm.length < 180) return null
 
     for (i in 0 until blocks.size - 1) {
       val prev = blocks[i]
       val prevNorm = normalizeCode(text.substring(prev.contentStart.coerceAtMost(text.length), prev.contentEnd.coerceAtMost(text.length)))
-      if (prevNorm.length < 120) continue
+      if (prevNorm.length < 180) continue
       val minLen = minOf(prevNorm.length, latestNorm.length)
-      val requiredPrefix = maxOf(140, (minLen * 0.85).toInt()).coerceAtMost(minLen)
+      val requiredPrefix = maxOf(220, (minLen * 0.94).toInt()).coerceAtMost(minLen)
       if (latestNorm == prevNorm || prevNorm.take(requiredPrefix) == latestNorm.take(requiredPrefix)) {
         return LoopCheckResult.StopAndTruncate(latest.startOffset)
       }
@@ -1030,6 +1129,6 @@ internal class RepetitionLoopGuard {
   }
 
   private fun normalizeCode(raw: String): String =
-    raw.replace(Regex("\\s+"), "")
+    raw.replace(normalizeWsRegex, "")
 }
 
