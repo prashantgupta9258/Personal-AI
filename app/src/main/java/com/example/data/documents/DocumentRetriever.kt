@@ -177,9 +177,7 @@ object DocumentRetriever {
       bestVec < MIN_VECTOR_MATCH &&
       bestConcept == 0
 
-    // For broad requests (summarize/compare/notes), sample evenly across pages/docs.
-    // When 2+ docs are attached for a focused query, seed 1 top relevant chunk per doc first so
-    // a large PDF never starves another relevant PDF/DOCX/XLSX within the mobile context budget.
+    // For broad requests (summarize/compare/notes), sample evenly across pages/docs
     val ordered = when {
       isBroadQuery && documents.size > 1 ->
         interleaveByDocument(scored, documents.map { it.fileName })
@@ -190,21 +188,6 @@ object DocumentRetriever {
           scored.sortedWith(compareBy<RetrievedChunk> { it.chunk.pageNumber }.thenBy { it.chunk.chunkIndex }),
           documents.map { it.fileName },
         )
-      documents.size > 1 -> {
-        val rankedAll = scored.sortedWith(
-          compareByDescending<RetrievedChunk> { it.score }
-            .thenBy { it.chunk.pageNumber }
-            .thenBy { it.chunk.chunkIndex }
-        )
-        val seededPerDoc = documents.mapNotNull { doc ->
-          rankedAll.firstOrNull {
-            it.documentName == doc.fileName &&
-              (it.bm25Score >= MIN_LEXICAL_MATCH || it.vectorSimilarity >= MIN_VECTOR_MATCH || it.conceptOverlap > 0)
-          }
-        }
-        val seededIds = seededPerDoc.map { it.chunk.id }.toSet()
-        seededPerDoc + rankedAll.filterNot { it.chunk.id in seededIds }
-      }
       else ->
         scored.sortedWith(
           compareByDescending<RetrievedChunk> { it.score }

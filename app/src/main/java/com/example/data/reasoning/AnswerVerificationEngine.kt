@@ -107,26 +107,18 @@ object AnswerVerificationEngine {
     var partialCaution = false
 
     // 1. Degenerate repetition / looping check (guard against stuck generation in quantized local models)
-    // Never discard a valid multi-method program just because boilerplate lines repeat across methods.
     if (isDegenerateLoop(output)) {
-      val salvaged = salvageNonRepeatingPrefix(output)
-      if (salvaged != null) {
-        issues.add("Trimmed repeated trailing text while keeping the valid part of the answer.")
-        output = "$salvaged\n\n*Note: Generation started repeating near the end, so I kept the clean part above.*"
-        partialCaution = true
-      } else {
-        return VerificationReport(
-          refinedAnswer = honestUnknownFor(
-            analysis.language,
-            "My offline model got stuck repeating itself instead of forming a reliable answer.",
-          ),
-          isVerified = false,
-          checksPassed = emptyList(),
-          issuesDetected = listOf("Detected degenerate repetition loop in model output."),
-          confidence = AnswerConfidence.LOW_CONFIDENCE,
-          confidenceReason = "Model output degenerated into repeated text.",
-        )
-      }
+      return VerificationReport(
+        refinedAnswer = honestUnknownFor(
+          analysis.language,
+          "My offline model got stuck repeating itself instead of forming a reliable answer.",
+        ),
+        isVerified = false,
+        checksPassed = emptyList(),
+        issuesDetected = listOf("Detected degenerate repetition loop in model output."),
+        confidence = AnswerConfidence.LOW_CONFIDENCE,
+        confidenceReason = "Model output degenerated into repeated text.",
+      )
     }
 
     // 2. Honesty guard: flag unsupported execution / live-search claims
@@ -312,127 +304,21 @@ object AnswerVerificationEngine {
     )
   }
 
-  private val SEPARATOR_LINE_REGEX = Regex("""^[\s\-=*_#/~`+|.,;:()\[\]{}'"]+$|(-{6,}|={6,}|\*{6,}|_{6,})""")
-  private val CODE_BOILERPLATE_REGEX = Regex(
-    """^(?:std::)?(?:cout|cin|cerr|printf|scanf|puts|print|println|getline|System\.out\.print(?:ln)?|return|break|continue|case\s+|default\s*:|else\b|try\b|catch\b|finally\b|public\s*:|private\s*:|protected\s*:|override\b|//|#include|import\s+|using\s+namespace)""",
-    RegexOption.IGNORE_CASE,
-  )
-  private val CODE_LINE_HINT_REGEX = Regex(
-    """[;{}]|^\s*(?:#include|class\s+|struct\s+|void\s+|int\s+|double\s+|float\s+|bool\s+|string\s+|std::|cout\s*<<|cin\s*>>|def\s+|func\s+|fn\s+|public\s+|private\s+|protected\s+)""",
-    RegexOption.IGNORE_CASE,
-  )
-
-  internal fun isDegenerateLoop(text: String): Boolean {
+  private fun isDegenerateLoop(text: String): Boolean {
     if (text.length < 60) return false
-
-    val codeBlocks = FENCE_REGEX.findAll(text).map { it.groupValues[2] }.toList()
-    val proseOnly = FENCE_REGEX.replace(text, "\n").trim()
-
-    // Check prose outside fenced code blocks (unless the entire text is unfenced code)
-    if (proseOnly.isNotEmpty()) {
-      if (isLikelyUnfencedCode(proseOnly)) {
-        if (hasCodeRepetitionLoop(proseOnly)) return true
-      } else {
-        if (hasProseRepetitionLoop(proseOnly)) return true
-      }
-    }
-
-    // Check inside fenced code blocks using strict consecutive non-boilerplate rules
-    if (codeBlocks.any { hasCodeRepetitionLoop(it) }) return true
-
-    return false
-  }
-
-  private fun isLikelyUnfencedCode(text: String): Boolean {
-    val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
-    if (lines.size < 4) return false
-    val codeLikeCount = lines.count { CODE_LINE_HINT_REGEX.containsMatchIn(it) }
-    return codeLikeCount * 2 >= lines.size
-  }
-
-  private fun hasProseRepetitionLoop(prose: String): Boolean {
-    val sentences = prose.split(Regex("""[.!?\n]+"""))
+    // Same short sentence repeated >= 3 times
+    val sentences = text.split(Regex("""[.!?\n]+"""))
       .map { it.trim().lowercase() }
-      .filter { it.length >= 12 && it.any(Char::isLetterOrDigit) && !SEPARATOR_LINE_REGEX.matches(it) }
-    if (sentences.size >= 3) {
-      // 3+ identical consecutive prose sentences
-      var run = 1
-      for (i in 1 until sentences.size) {
-        if (sentences[i] == sentences[i - 1]) {
-          run++
-          if (run >= 3) return true
-        } else {
-          run = 1
-        }
-      }
-    }
+      .filter { it.length >= 12 }
     if (sentences.size >= 4) {
-      val maxCount = sentences.groupingBy { it }.eachCount().values.maxOrNull() ?: 0
-      // Only flag non-consecutive repeats when one sentence dominates >= 35% of the prose
-      if (maxCount >= 3 && maxCount * 100 >= sentences.size * 35) return true
+      val counts = sentences.groupingBy { it }.eachCount()
+      if (counts.values.any { it >= 3 }) return true
     }
     // Single word repeated >= 6 times consecutively
-    if (Regex("""\b([a-zA-Z]{2,})\b(?:\s+\1){5,}""", RegexOption.IGNORE_CASE).containsMatchIn(prose)) {
+    if (Regex("""\b([a-zA-Z]{2,})\b(?:\s+\1){5,}""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
       return true
     }
     return false
-  }
-
-  private fun hasCodeRepetitionLoop(code: String): Boolean {
-    val lines = code.lines()
-      .map { it.trim() }
-      .filter { it.length >= 16 && !SEPARATOR_LINE_REGEX.matches(it) && !CODE_BOILERPLATE_REGEX.containsMatchIn(it) }
-    if (lines.size >= 4) {
-      var run = 1
-      for (i in 1 until lines.size) {
-        if (lines[i] == lines[i - 1]) {
-          run++
-          if (run >= 4) return true
-        } else {
-          run = 1
-        }
-      }
-    }
-    // Word stuttering inside code (higher threshold to spare intentional padding/examples)
-    if (Regex("""\b([a-zA-Z]{2,})\b(?:\s+\1){7,}""", RegexOption.IGNORE_CASE).containsMatchIn(code)) {
-      return true
-    }
-    return false
-  }
-
-  private fun salvageNonRepeatingPrefix(text: String): String? {
-    val firstBlock = FENCE_REGEX.find(text)
-    if (firstBlock != null) {
-      val code = firstBlock.groupValues[2].trim()
-      if (code.length >= 80 && !hasCodeRepetitionLoop(code)) {
-        return firstBlock.value.trim()
-      }
-      // Trim trailing consecutive repeated lines inside the first code block if prefix is valid
-      val lang = firstBlock.groupValues[1]
-      val deduped = trimConsecutiveRepeatedLines(code)
-      if (deduped.length >= 80 && !hasCodeRepetitionLoop(deduped)) {
-        return "```$lang\n$deduped\n```"
-      }
-    }
-    return null
-  }
-
-  private fun trimConsecutiveRepeatedLines(text: String): String {
-    val out = mutableListOf<String>()
-    var lastTrimmed = ""
-    var repeatCount = 0
-    for (line in text.lines()) {
-      val trimmed = line.trim()
-      if (trimmed.length >= 16 && !SEPARATOR_LINE_REGEX.matches(trimmed) && trimmed == lastTrimmed) {
-        repeatCount++
-        if (repeatCount >= 2) break
-      } else {
-        lastTrimmed = trimmed
-        repeatCount = 1
-      }
-      out.add(line)
-    }
-    return out.joinToString("\n").trimEnd()
   }
 
   private fun hasPolarityContradiction(text: String): Boolean {

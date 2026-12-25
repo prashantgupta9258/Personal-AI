@@ -228,16 +228,7 @@ class XlsxDocumentParser : DocumentParser {
           val raw = row.getOrElse(colIdx) { "" }.trim()
           if (raw.isNotEmpty()) {
             nonEmpty++
-            val isAccountingNeg = raw.startsWith("(") && raw.endsWith(")")
-            var cleaned = if (isAccountingNeg) raw.substring(1, raw.length - 1).trim() else raw
-            cleaned = cleaned
-              .replace(",", "")
-              .replace(Regex("""^(?:INR|USD|EUR|GBP|Rs\.?|\$|₹|€|£)\s*""", RegexOption.IGNORE_CASE), "")
-              .removeSuffix("%")
-              .trim()
-            if (isAccountingNeg && cleaned.isNotEmpty() && !cleaned.startsWith("-")) {
-              cleaned = "-$cleaned"
-            }
+            val cleaned = raw.replace(",", "").removePrefix("$").removePrefix("₹").removeSuffix("%")
             val v = cleaned.toDoubleOrNull()
             if (v != null && v.isFinite()) {
               numCount++
@@ -307,10 +298,9 @@ class XlsxDocumentParser : DocumentParser {
       while (event != XmlPullParser.END_DOCUMENT) {
         if (event == XmlPullParser.START_TAG && parser.name.substringAfter(':') == "Relationship") {
           val id = attr(parser, "Id")
-          val targetRaw = attr(parser, "Target").replace('\\', '/').trim().removePrefix("/")
-          val cleanTarget = targetRaw.removePrefix("./")
-          if (id.isNotBlank() && cleanTarget.isNotBlank() && !cleanTarget.contains("..")) {
-            val normalized = if (cleanTarget.startsWith("xl/")) cleanTarget else "xl/$cleanTarget"
+          val target = attr(parser, "Target").removePrefix("/")
+          if (id.isNotBlank() && target.isNotBlank()) {
+            val normalized = if (target.startsWith("xl/")) target else "xl/$target"
             map[id] = normalized
           }
         }

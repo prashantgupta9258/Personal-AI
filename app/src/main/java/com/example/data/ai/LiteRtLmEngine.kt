@@ -152,7 +152,6 @@ class LiteRtLmEngine(
       )
 
       val maxTokens = minOf(config.contextLength, model.contextWindowTokens)
-      var effectiveMaxTokens = maxTokens
       var fellBackToCpu = false
       var loadedVision = model.supportsVision
 
@@ -219,23 +218,6 @@ class LiteRtLmEngine(
           }
         }
 
-        // Low-RAM (e.g., 6 GB phone with tight free memory) fallback: cap KV cache at 1024 tokens text-only
-        if (maxTokens > 1024) {
-          val lowMemResult = runCatching {
-            tryInitEngine(
-              absolutePath = file.absolutePath,
-              backend = Backend.CPU(threadCount = cpuThreads.coerceAtMost(4)),
-              visionBackend = null,
-              maxNumTokens = 1024,
-            )
-          }
-          if (lowMemResult.isSuccess) {
-            loadedVision = false
-            effectiveMaxTokens = 1024
-            return@run Triple(lowMemResult.getOrThrow(), "CPU", null)
-          }
-        }
-
         return@withLock failLoad(model, firstCpuErr)
       }
 
@@ -244,14 +226,12 @@ class LiteRtLmEngine(
       loadedModelPath = file.absolutePath
       loadedBackendName = initOutcome.second
       loadedVisionBackendName = initOutcome.third
-      loadedContextLength = effectiveMaxTokens
+      loadedContextLength = maxTokens
       activeConversationId = null
       activeConfigSignature = null
 
       val modeLabel = if (loadedVision) "Vision + Text" else "Text only"
       val loadMsg = when {
-        effectiveMaxTokens < maxTokens ->
-          "${model.name} (Text only · ${effectiveMaxTokens}-token memory-saver) loaded on CPU."
         model.supportsVision && !loadedVision ->
           "${model.name} (Text only) loaded on CPU. Vision backend unavailable; OCR still works for images."
         fellBackToCpu ->
@@ -887,10 +867,6 @@ internal sealed class LoopCheckResult {
  */
 internal class RepetitionLoopGuard {
   private val punctuationOnlyLine = Regex("""^[\s{}()\[\];,.:`'"]*$""")
-  private val dividerOrBoilerplateLine = Regex(
-    """(-{6,}|={6,}|\*{6,}|_{6,})|^(?:std::)?(?:cout|cin|cerr|printf|scanf|getline|print|println|System\.out\.print(?:ln)?|return|break|continue|case\s+|default\s*:|//)""",
-    RegexOption.IGNORE_CASE,
-  )
   private val fencedBlockStart = Regex("""^```""")
 
   fun check(buffer: CharSequence): LoopCheckResult {
@@ -1004,20 +980,16 @@ internal class RepetitionLoopGuard {
       }
     }
 
-    // 2c. Same substantial non-boilerplate line repeated >= 4 times inside the last 40 non-empty lines
-    if (nonEmpty.size >= 8) {
+    // 2c. Same substantial line repeated >= 3 times inside the last 40 non-empty lines
+    if (nonEmpty.size >= 6) {
       val windowStart = (nonEmpty.size - 40).coerceAtLeast(0)
       val latest = nonEmpty.last()
-      if (latest.trimmed.length >= 28 &&
-        !punctuationOnlyLine.matches(latest.trimmed) &&
-        !dividerOrBoilerplateLine.containsMatchIn(latest.trimmed) &&
-        !latest.trimmed.startsWith("```")
-      ) {
+      if (latest.trimmed.length >= 28 && !punctuationOnlyLine.matches(latest.trimmed) && !latest.trimmed.startsWith("```")) {
         var count = 0
         for (i in windowStart until nonEmpty.size) {
           if (nonEmpty[i].trimmed == latest.trimmed) count++
         }
-        if (count >= 4) {
+        if (count >= 3) {
           return LoopCheckResult.StopAndTruncate(latest.startOffset)
         }
       }

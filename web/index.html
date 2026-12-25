@@ -4,12 +4,12 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0F172A" />
-  <meta name="description" content="Download Personal AI (Seetal v1.5.0) for Android phones and tablets — Gemma 4 E2B Instruct Vision + Text, optional Gemma 4 E4B Instruct upgrade, multi-turn Hindi/English/Hinglish understanding, offline math &amp; logic toolkit, hybrid local RAG, and 7-day auto-delete." />
-  <title>Personal AI (Seetal v1.5.0) — Download for Android Phone &amp; Tablet</title>
+  <meta name="description" content="Download Personal AI (Seetal v1.4) for Android phones and tablets — LiteRT-LM 0.21.0, Gemma 4 E2B Instruct default offline Vision + Text model (auto-download), optional Gemma 4 E4B Instruct upgrade, hybrid local RAG (PDF/DOCX/XLSX/PPTX/TXT/CSV), layout-aware OCR, complete coding auto-continuation, and 7-day auto-delete." />
+  <title>Personal AI (Seetal v1.4) — Download for Android Phone &amp; Tablet</title>
   <link rel="icon" href="./favicon.ico" sizes="any" />
   <link rel="icon" type="image/png" sizes="64x64" href="./assets/favicon.png" />
   <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=1.5.0" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <header class="topbar" role="banner">
@@ -67,7 +67,7 @@
         </span>
         <span class="brand-text">
           <strong>Personal AI</strong>
-          <small id="drawerVersionLabel">v1.5.0 · Seetal · Phone &amp; Tablet</small>
+          <small id="drawerVersionLabel">v1.4 · Seetal · Phone &amp; Tablet</small>
         </span>
       </div>
       <button id="menuCloseBtn" class="icon-btn" type="button" aria-label="Close menu">
@@ -78,7 +78,7 @@
     <div class="drawer-download-card">
       <span class="badge-chip">Phone &amp; Tablet APK</span>
       <h3>Download on Android</h3>
-      <p id="drawerApkMeta">~36.6 MB APK (arm64-v8a + armeabi-v7a) · +2.3 GB Gemma 4 E2B Instruct · Android 7.0+</p>
+      <p id="drawerApkMeta">~68 MB APK (arm64-v8a) · +2.3 GB Gemma 4 E2B Instruct · Android 7.0+</p>
       <a class="btn btn-primary btn-full" href="./downloads/personal-ai.apk" download="personal-ai.apk" data-action="download-apk">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.59l3.3-3.3 1.4 1.42L12 16.41l-4.7-4.7 1.4-1.42 3.3 3.3V3h2zM5 18h14v2H5v-2z"/></svg>
         <span>Download App (.apk)</span>
@@ -88,7 +88,7 @@
     <nav class="drawer-nav" aria-label="Portal sections">
       <a href="#features" class="drawer-link" data-close-drawer>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8 5.8 21.3l2.4-7.4L2 9.4h7.6L12 2z"/></svg>
-        <span>Features (v1.5.0)</span>
+        <span>Features (v1.4)</span>
       </a>
       <a href="#requirements" class="drawer-link" data-close-drawer>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 1H7a2 2 0 00-2 2v18a2 2 0 002 2h10a2 2 0 002-2V3a2 2 0 00-2-2zm0 18H7V5h10v14z"/></svg>
@@ -118,16 +118,16 @@
     <section class="hero">
       <div class="hero-content">
         <div class="badge-row">
-          <span class="pill">v1.5.0 · Meet Seetal</span>
+          <span class="pill">v1.4 · Meet Seetal</span>
           <span class="pill pill-muted">Gemma 4 E2B / E4B</span>
           <span class="pill pill-muted">Vision + Text</span>
           <span class="pill pill-muted">Phones &amp; Tablets</span>
         </div>
         <h1>Personal AI for your Android phone &amp; tablet.</h1>
         <p class="hero-subtitle">
-          Meet <strong>Seetal (v1.5.0)</strong> — powered by <strong>Gemma 4 E2B Instruct</strong> as the default auto-download local model (~2.3 GB, Vision + Text)
-          with optional <strong>Gemma 4 E4B Instruct</strong> (~3.25 GB) upgrade, <strong>multi-turn Hindi/English/Hinglish reasoning</strong>,
-          an <strong>offline math, logic &amp; calendar toolkit</strong>, <strong>hybrid local RAG</strong> (PDF/DOCX/XLSX/PPTX/TXT/CSV), and <strong>7-day auto-delete</strong>.
+          Meet <strong>Seetal</strong> — powered by <strong>Gemma 4 E2B Instruct</strong> as the default auto-download local model (~2.3 GB, Vision + Text)
+          with optional <strong>Gemma 4 E4B Instruct</strong> (~3.25 GB) upgrade, <strong>hybrid offline RAG</strong> for PDF/DOCX/XLSX/PPTX/TXT/CSV,
+          layout-aware OCR, complete code auto-continuation, and <strong>7-day auto-delete</strong>.
         </p>
 
         <div class="hero-cta">
@@ -139,7 +139,7 @@
         </div>
 
         <p id="heroApkMeta" class="hero-note">
-          Android 7.0+ (API 24) · 64-bit &amp; 32-bit ARM · 6 GB+ RAM (8 GB+ recommended) · ~36.6 MB APK (+2.3 GB Gemma 4 E2B)
+          Android 7.0+ (API 24) · 64-bit ARM · 6 GB+ RAM (8 GB+ recommended) · ~68 MB APK (+2.3 GB Gemma 4 E2B)
         </p>
         <p id="downloadStatusNote" class="download-status" role="status" aria-live="polite" hidden></p>
       </div>
@@ -147,32 +147,24 @@
 
     <!-- Features -->
     <section id="features" class="section">
-      <h2>What's Upgraded in v1.5.0</h2>
+      <h2>What's Upgraded in v1.4</h2>
       <div class="grid grid-features">
         <article class="card">
-          <h3>Gemma 4 E2B &amp; E4B Instruct</h3>
-          <p>Auto-downloads <strong>Gemma 4 E2B Instruct</strong> (~2.3 GB, Apache 2.0, ungated) on first launch via <strong>LiteRT-LM 0.21.0</strong> (Vision + Text), with optional <strong>Gemma 4 E4B Instruct</strong> (~3.25 GB) upgrade in AI Models.</p>
+          <h3>Gemma 4 E2B Instruct (Default)</h3>
+          <p>Auto-downloads on first launch (~2.3 GB, Apache 2.0, ungated). Powered by <strong>LiteRT-LM 0.21.0</strong> (fixes external weights loading) with Vision + Text loaded on demand, Hinglish/English chat, rolling memory, and 4-tier confidence gating.</p>
         </article>
         <article class="card">
-          <h3>Multi-Turn Context &amp; Hinglish</h3>
-          <p>Understands follow-ups (<em>"second one"</em>, <em>"doosra wala"</em>, <em>"both"</em>), inherits conversation language across <strong>English, Hindi &amp; Hinglish</strong>, fixes typos, and asks smart clarifications when ambiguous.</p>
+          <h3>Optional Gemma 4 E4B Upgrade</h3>
+          <p>Switch anytime in <strong>AI Models</strong> to <strong>Gemma 4 E4B Instruct</strong> (~3.25 GB) for higher accuracy in complex reasoning, coding, documents, and image analysis on 8–12 GB+ RAM devices.</p>
         </article>
         <article class="card">
-          <h3>Offline Math, Logic &amp; Diagnostics</h3>
-          <p>Deterministic toolkit for Gregorian dates &amp; age, LCM/GCD, primes, stats, speed/area/volume/energy/pressure units, logical deduction, sanity checks, offline currency rate guard, and static code hints.</p>
+          <h3>Hybrid Local RAG &amp; Office Docs</h3>
+          <p>Offline vector + BM25 + bilingual concept search with relevance gating across <strong>PDF (incl. scanned &amp; mixed OCR), DOCX, XLSX, PPTX, TXT/MD/LOG, and CSV/TSV</strong>.</p>
         </article>
         <article class="card">
-          <h3>Hybrid RAG, Memory &amp; 15 AI Tools</h3>
-          <p>Balanced multi-doc RAG (<strong>PDF/OCR, DOCX headers/footers/footnotes, XLSX accounting, PPTX, CSV</strong>), hybrid lexical + n-gram + concept memory search, verified 15 AI Tools, and Writing Mail.</p>
+          <h3>Complete Coding &amp; 15 AI Tools</h3>
+          <p>Auto-continuation for long code answers, static multi-language bracket/syntax validation, Writing Mail from documents, Math Solver, Translator, Grammar, and foreground-only quick facts (~1–5 KB).</p>
         </article>
-      </div>
-      <div class="card" style="margin-top: 20px;">
-        <h3>Latest Release Notes</h3>
-        <p style="margin-top: 8px;">
-          <strong>v1.5.0 (Current · Build 9):</strong> Major Offline Assistant upgrade — multi-turn context &amp; follow-up resolution, <strong>Hinglish</strong> app language setting, deterministic calendar/math/unit/logic toolkit, Hindi &amp; Hinglish common-sense checks, balanced multi-document RAG, hybrid <code>MemoryRetriever</code>, enhanced DOCX/XLSX parsing, and verified 15 AI Tools across phone &amp; tablet layouts.<br />
-          <strong>v1.4.3 (Build 8):</strong> Real-device Android PackageParser &amp; size fix — built with <strong>Android 16 SDK (<code>compileSdk 36</code>, <code>targetSdk 35</code>, <code>minSdk 24</code>)</strong>, compressed <code>jniLibs</code> (<strong>~36.6 MB</strong>), fixed adaptive monochrome icon, 16 KB alignment, and <strong>v1/v2/v3 signing</strong>.<br />
-          <strong>v1.4.1 (Build 6):</strong> Fixed false-positive <em>"got stuck repeating itself"</em> rejection on multi-method C++/Java/Python OOP programs with code prefix salvaging.
-        </p>
       </div>
     </section>
 
@@ -211,7 +203,7 @@
             </tr>
             <tr>
               <th>Processor</th>
-              <td>ARM64 + ARMv7 (<code>arm64-v8a</code> + <code>armeabi-v7a</code>; 64-bit recommended for on-device Gemma 4)</td>
+              <td>64-bit ARM (<code>arm64-v8a</code>)</td>
             </tr>
             <tr>
               <th>Default AI Model</th>
@@ -227,7 +219,7 @@
             </tr>
             <tr>
               <th>Free Storage</th>
-              <td>~3.0 GB free for E2B (~36.6 MB APK + ~2.3 GB model + headroom) · ~4.0 GB for E4B</td>
+              <td>~3.0 GB free for E2B (~68 MB APK + ~2.3 GB model + headroom) · ~4.0 GB for E4B</td>
             </tr>
             <tr>
               <th>Documents &amp; Images</th>
@@ -260,32 +252,33 @@
         </li>
       </ol>
       <div class="inline-actions">
-        <a id="sectionDownloadLink" class="btn btn-primary" href="./downloads/personal-ai.apk" download="personal-ai.apk" data-action="download-apk">Download APK Now (~36.6 MB)</a>
-        <a id="sectionReleasesLink" class="btn btn-secondary" href="https://github.com/prashantgupta9258/Personal-AI/releases/latest/download/personal-ai.apk" target="_blank" rel="noopener noreferrer">Direct GitHub Release APK</a>
+        <a id="sectionDownloadLink" class="btn btn-primary" href="./downloads/personal-ai.apk" download="personal-ai.apk" data-action="download-apk">Download APK Now (~68 MB)</a>
+        <a id="sectionReleasesLink" class="btn btn-secondary" href="https://github.com/prashantgupta9258/Personal-AI/releases" target="_blank" rel="noopener noreferrer">Open GitHub Releases</a>
       </div>
       <div class="card" style="margin-top: 20px;">
         <h3>Fix: "Unable to parse this APK file"</h3>
         <p>
-          1) Download in <strong>Chrome</strong> (not WhatsApp/Telegram browser) and confirm file size is <strong>~36.6 MB (38,341,001 bytes)</strong> (incomplete downloads fail to parse).
-          2) Built with <strong>Android 16 SDK (<code>compileSdk 36</code>, <code>targetSdk 35</code>)</strong>, compressed native libs (<code>extractNativeLibs="true"</code>), full <strong>v1 + v2 + v3 APK Signature Schemes</strong>, clean <code>resources.arsc</code>, and 16 KB alignment for Xiaomi/MIUI/HyperOS, Vivo, Oppo/Realme, Samsung, and Pixel devices (<code>arm64-v8a</code> + <code>armeabi-v7a</code>, Android 7.0+).
-          3) If an older copy with a different signature is installed, uninstall it first.
+          1) Download in <strong>Chrome</strong> (not WhatsApp/Telegram browser) and confirm file size is <strong>~68 MB</strong> (incomplete downloads fail to parse).
+          2) Your phone/tablet must be <strong>64-bit ARM (<code>arm64-v8a</code>)</strong> running <strong>Android 7.0+</strong>.
+          3) Turn on <strong>Automatic date &amp; time</strong> in Settings.
+          4) If an older copy with a different signature is installed, uninstall it first.
         </p>
         <p style="margin-top: 8px; font-size: 0.82rem; word-break: break-all;">
-          SHA-256: <code>a0c460e98674e10731d50beb4973a2d0687eec49c05593b1384186f4ac005438</code>
+          SHA-256: <code>176d6d8df5d72061c334ccaaa9255fa3c47b8a2b064a821826c4e2dd5c1885ca</code>
         </p>
       </div>
     </section>
   </main>
 
   <footer class="footer">
-    <p>Personal AI (Seetal v1.5.0) · Gemma 4 E2B / E4B Instruct · Updated for Mobile, Tablet, GitHub &amp; Vercel</p>
+    <p>Personal AI (Seetal v1.4) · Gemma 4 E2B / E4B Instruct · Updated for Mobile, Tablet, GitHub &amp; Vercel</p>
   </footer>
 
   <!-- Download Info / Fallback Modal -->
   <div id="downloadModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="downloadModalTitle" hidden>
     <div class="modal-card">
       <h3 id="downloadModalTitle">Downloading Personal AI (.apk)</h3>
-      <p id="downloadModalBody">Your download (~36.6 MB Android Phone &amp; Tablet APK) has started. After it finishes, tap personal-ai.apk and allow "Install unknown apps" if asked.</p>
+      <p id="downloadModalBody">Your download (~68 MB Android Phone &amp; Tablet 64-bit APK) has started. After it finishes, tap personal-ai.apk and allow "Install unknown apps" if asked.</p>
       <p class="modal-hint">Tip: If download fails inside WhatsApp, Telegram, or an in-app browser, tap <strong>⋮ → Open in Chrome</strong>.</p>
       <div class="modal-actions">
         <a id="modalDirectLink" class="btn btn-primary" href="./downloads/personal-ai.apk" download="personal-ai.apk">Download Again</a>
@@ -295,7 +288,7 @@
     </div>
   </div>
 
-  <script src="./config.js?v=1.5.0"></script>
-  <script src="./app.js?v=1.5.0"></script>
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>

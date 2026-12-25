@@ -15,10 +15,7 @@ import com.example.data.chat.ChatPromptBuilder
 import com.example.data.connectivity.ConnectivityMonitor
 import com.example.data.connectivity.ConnectivityStatus
 import com.example.data.reasoning.AnswerVerificationEngine
-import com.example.data.reasoning.ContextResolver
-import com.example.data.reasoning.QuestionSubject
 import com.example.data.reasoning.QuestionUnderstandingEngine
-import com.example.data.reasoning.VerifiedSolution
 import java.util.concurrent.atomic.AtomicBoolean
 import com.example.data.email.EmailActivityItem
 import com.example.data.email.EmailActivityType
@@ -42,7 +39,6 @@ import com.example.data.email.GmailThreadDetail
 import com.example.data.local.AppDatabase
 import com.example.data.preferences.SettingsRepository
 import com.example.data.storage.ChatStorageService
-import com.example.data.storage.MemoryRetriever
 import com.example.data.storage.RoomChatStorageService
 import com.example.data.storage.StorageInspector
 import com.example.data.util.AttachmentUtils
@@ -1553,7 +1549,6 @@ class PersonalAiViewModel(
         ?: LocalEngineRegistry.findById(s.defaultModelId)
       val effectiveContextWindow = minOf(s.contextLength, loadedModelDesc.contextWindowTokens)
 
-      val ragQuery = ContextResolver.resolveRetrievalQuery(effectivePrompt, history)
       val docRetrieval = if (conversationDocs.isNotEmpty()) {
         val docIds = conversationDocs.map { it.id }
         val chunkMap = storage.getChunksForDocuments(docIds)
@@ -1563,7 +1558,7 @@ class PersonalAiViewModel(
           ((effectiveContextWindow - s.maxOutputTokens) * 0.50f).toInt().coerceIn(220, 1800)
         }
         DocumentRetriever.retrieve(
-          query = ragQuery.ifBlank { effectivePrompt },
+          query = prompt,
           documents = conversationDocs,
           chunksByDocumentId = chunkMap,
           maxContextTokens = docBudget,
@@ -1582,19 +1577,31 @@ class PersonalAiViewModel(
         hasImages = hasImages,
         modelContextWindow = effectiveContextWindow,
         onlineContext = onlineContextText,
-        preferredLanguage = s.language,
       )
 
       val memoryBlock = buildString {
         if (s.longTermMemoryEnabled && !chatPlan.suppressMemory) {
           val enabled = storage.getEnabledMemoryEntries()
-          val memText = MemoryRetriever.formatMemoryBlock(
-            entries = enabled,
-            query = ragQuery.ifBlank { effectivePrompt },
-            activeTopicHint = chatPlan.activeTopicHint,
-          )
-          if (memText.isNotBlank()) {
-            append(memText)
+          val memoryQuery = listOf(effectivePrompt, chatPlan.activeTopicHint)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+          val promptKeywords = OnlineKnowledgeFetcher.extractKeywords(memoryQuery).toSet()
+          val relevantEntries = enabled.filter { entry ->
+            if (entry.category == MemoryCategory.PREFERENCE) {
+              true
+            } else {
+              val entryKeywords = OnlineKnowledgeFetcher.extractKeywords("${entry.title} ${entry.content}")
+              promptKeywords.any { kw -> entryKeywords.any { ek -> ek == kw || (kw.length >= 4 && ek.startsWith(kw.take(4))) } }
+            }
+          }.take(4)
+          if (relevantEntries.isNotEmpty()) {
+            val rulesBuilder = StringBuilder("User rules/memory:\n")
+            for (entry in relevantEntries) {
+              val line = "- ${entry.title}: ${entry.content.take(90)}\n"
+              if (rulesBuilder.length + line.length > 350) break
+              rulesBuilder.append(line)
+            }
+            append(rulesBuilder)
           }
         }
         if (docRetrieval != null && docRetrieval.contextBlock.isNotBlank()) {
@@ -1691,9 +1698,10 @@ class PersonalAiViewModel(
                     status = MessageStatus.SENT,
                   )
                 )
-                val asksSummary = Regex("""\b(summarize|summarise|summary|saar|overview)\b""", RegexOption.IGNORE_CASE)
-                  .containsMatchIn(prompt)
-                if (conversationDocs.size == 1 && asksSummary && finalContent.isNotBlank()) {
+                if (conversationDocs.size == 1 &&
+                  prompt.contains("summarize", ignoreCase = true) &&
+                  finalContent.isNotBlank()
+                ) {
                   storage.updateDocumentSummary(conversationDocs.first().id, finalContent.take(1600))
                 }
               }
@@ -3092,36 +3100,11 @@ class PersonalAiViewModel(
               _toolOutputText.value = buffer.toString()
             }
             is LocalInferenceEvent.Completed -> {
-              val rawBody = event.fullText.ifBlank { buffer.toString() }
-              val toolAnalysis = QuestionUnderstandingEngine.analyze(
-                rawQuestion = input.ifBlank { toolId.title },
-                hasAttachedDocs = docContext.isNotBlank(),
-              )
-              val verifiedSol = verifiedMath?.takeIf { it.isSolvedLocally }?.let { m ->
-                VerifiedSolution(
-                  subject = QuestionSubject.MATHEMATICS,
-                  formulaUsed = "LocalMathEngine",
-                  givenSummary = input,
-                  headlineAnswer = m.headlineResult,
-                  unit = "",
-                  numericValue = m.headlineResult.replace(Regex("[^0-9.-]"), "").toDoubleOrNull(),
-                  stepsMarkdown = m.stepsMarkdown,
-                  verificationNote = m.verificationNote,
-                  isIndependentlyVerified = true,
-                )
-              }
-              val verification = AnswerVerificationEngine.verifyAndRefine(
-                analysis = toolAnalysis,
-                generatedText = rawBody,
-                verifiedSolution = verifiedSol,
-                usedOnlineContext = false,
-                hasDocContext = docContext.isNotBlank(),
-              )
-              val refined = verification.refinedAnswer
-              _toolOutputText.value = if (verifiedMath != null && !refined.contains(verifiedMath.headlineResult)) {
-                "${verifiedMath.stepsMarkdown}\n\n---\n\n### Local AI Explanation\n$refined"
+              val finalBody = event.fullText.ifBlank { buffer.toString() }
+              _toolOutputText.value = if (verifiedMath != null && !finalBody.contains(verifiedMath.headlineResult)) {
+                "${verifiedMath.stepsMarkdown}\n\n---\n\n### Local AI Explanation\n$finalBody"
               } else {
-                refined
+                finalBody
               }
             }
             is LocalInferenceEvent.Stopped -> Unit

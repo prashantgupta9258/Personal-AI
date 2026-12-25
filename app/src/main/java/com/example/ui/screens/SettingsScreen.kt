@@ -45,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.example.BuildConfig
 import com.example.data.ai.LocalEngineRegistry
 import com.example.data.connectivity.ConnectivityStatus
 import com.example.data.util.FormatUtils
@@ -98,7 +97,7 @@ fun SettingsScreen(
   var showClearHistoryDialog by remember { mutableStateOf(false) }
   var showClearCacheDialog by remember { mutableStateOf(false) }
 
-  val languages = listOf("English", "Hinglish", "Hindi", "Spanish", "French", "German", "Japanese", "Arabic")
+  val languages = listOf("English", "Spanish", "French", "German", "Hindi", "Japanese", "Arabic")
   val tokenOptions = listOf(128, 256, 512, 1024, 2048)
   val contextOptions = listOf(1024, 2048, 4096)
 
@@ -409,7 +408,7 @@ fun SettingsScreen(
         SettingsInfoRow(
           icon = Icons.Outlined.Info,
           title = "Personal AI",
-          value = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+          value = "v9.0.0 (Part 9)",
         )
         SettingsInfoRow(
           icon = Icons.Outlined.Storage,
@@ -424,12 +423,12 @@ fun SettingsScreen(
         SettingsInfoRow(
           icon = Icons.Outlined.Description,
           title = "Document parsing",
-          value = "PDFBox 2.0.27 · DOCX · XLSX · PPTX · CSV · TXT",
+          value = "PDFBox 2.0.27 · DOCX · CSV · TXT",
         )
         SettingsInfoRow(
           icon = Icons.Outlined.Info,
           title = "OCR & Retrieval",
-          value = "ML Kit v2 + Hybrid Vector/BM25 RAG",
+          value = "ML Kit v2 + Local BM25 RAG",
         )
         SettingsInfoRow(
           icon = Icons.Outlined.Lock,
@@ -439,7 +438,7 @@ fun SettingsScreen(
         SettingsInfoRow(
           icon = Icons.Outlined.Tune,
           title = "AI Tools & Math",
-          value = "15 Offline Tools + Math & Logic Toolkit",
+          value = "15 Offline Tools + Local Solver",
           showDivider = false,
         )
       }

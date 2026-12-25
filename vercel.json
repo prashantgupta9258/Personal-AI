@@ -1,9 +1,7 @@
 {
-  "framework": null,
-  "installCommand": "",
-  "buildCommand": "sh scripts/vercel-build.sh",
-  "outputDirectory": "web",
   "cleanUrls": true,
+  "buildCommand": "mkdir -p web/downloads && LC_ALL=C sh -c 'cat apk-parts/personal-ai.apk.part*' > web/downloads/personal-ai.apk && test $(wc -c < web/downloads/personal-ai.apk) -eq 71131789 && echo '176d6d8df5d72061c334ccaaa9255fa3c47b8a2b064a821826c4e2dd5c1885ca  web/downloads/personal-ai.apk' | sha256sum -c - && ls -lh web/downloads/personal-ai.apk",
+  "outputDirectory": "web",
   "headers": [
     {
       "source": "/(.*)",
@@ -25,7 +23,7 @@
         { "key": "Content-Type", "value": "application/vnd.android.package-archive" },
         { "key": "Content-Disposition", "value": "attachment; filename=\"personal-ai.apk\"" },
         { "key": "Accept-Ranges", "value": "bytes" },
-        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
       ]
     }
   ]

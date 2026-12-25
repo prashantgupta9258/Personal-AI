@@ -122,28 +122,18 @@ object ConversationContextManager {
   }
 
   /**
-   * Extracts compact, deterministic user-stated facts/constraints and earlier topic threads from
-   * dropped turns (names, numeric assignments, preferences, target language, key filenames/conclusions)
-   * without calling an extra LLM pass.
+   * Extracts compact, deterministic user-stated facts/constraints from dropped older turns
+   * (names, numeric assignments, preferences, target language) without calling an extra LLM pass.
    */
   internal fun extractRollingFacts(dropped: List<ChatMessage>): String {
     val facts = LinkedHashSet<String>()
     dropped.filter { it.role == MessageRole.USER }.forEach { msg ->
       val text = msg.content.replace(Regex("\\s+"), " ").trim()
-      if (text.length in 6..220 && FACT_SIGNAL_REGEX.containsMatchIn(text)) {
-        facts.add(text.take(115))
+      if (text.length in 6..200 && FACT_SIGNAL_REGEX.containsMatchIn(text)) {
+        facts.add(text.take(110))
       }
     }
-    // Preserve high-signal earlier topics/conclusions if few explicit constraint lines matched
-    if (facts.size < 3) {
-      dropped.filter { it.role == MessageRole.USER }.take(2).forEach { msg ->
-        val text = msg.content.replace(Regex("\\s+"), " ").trim()
-        if (text.length >= 12) {
-          facts.add("Earlier topic: ${text.take(90)}")
-        }
-      }
-    }
-    return facts.take(5).joinToString(" | ").take(380)
+    return facts.take(4).joinToString(" | ").take(320)
   }
 
   /**

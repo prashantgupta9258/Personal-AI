@@ -11,7 +11,6 @@ import com.example.data.reasoning.ResponseLanguage
 import com.example.data.reasoning.ScientificSolverEngine
 import com.example.data.reasoning.VerifiedSolution
 import com.example.data.tools.LocalMathEngine
-import com.example.data.tools.LocalReasoningToolkit
 import com.example.domain.model.ChatMessage
 import com.example.domain.model.MessageRole
 import java.math.BigDecimal
@@ -453,13 +452,6 @@ object ChatPromptBuilder {
       return null
     }
 
-    // Deterministic calendar, date difference/shift, age, GCD/LCM, prime, ratio, % change, and currency guard
-    LocalReasoningToolkit.trySolveDeterministicQuery(
-      rawInput = analysis.normalizedQuestion,
-      language = analysis.language,
-      nowMillis = nowMillis,
-    )?.let { return it }
-
     // Multi-part numerical questions: solve all parts ONLY if every part is deterministically verified
     if (analysis.subQuestions.size >= 2) {
       val solvedParts = analysis.subQuestions.map { part ->
@@ -781,7 +773,6 @@ object ChatPromptBuilder {
     modelContextWindow: Int,
     nowMillis: Long = System.currentTimeMillis(),
     onlineContext: String = "",
-    preferredLanguage: String = "English",
   ): ChatExecutionPlan {
     val analysis = QuestionUnderstandingEngine.analyze(
       rawQuestion = prompt,
@@ -797,8 +788,7 @@ object ChatPromptBuilder {
     val isDevanagari = prefersDevanagariHindi(prompt) ||
       (isFollowUp && !isExplicitLanguageSwitch && prompt.split(Regex("\\s+")).size <= 4 && followUp.inheritedLanguage == ResponseLanguage.HINDI_DEVANAGARI)
     val isHinglish = prefersHinglish(prompt) ||
-      (isFollowUp && !isExplicitLanguageSwitch && !isDevanagari && prompt.split(Regex("\\s+")).size <= 4 && followUp.inheritedLanguage == ResponseLanguage.HINGLISH) ||
-      (!isExplicitLanguageSwitch && !isDevanagari && preferredLanguage.equals("Hinglish", ignoreCase = true))
+      (isFollowUp && !isExplicitLanguageSwitch && !isDevanagari && prompt.split(Regex("\\s+")).size <= 4 && followUp.inheritedLanguage == ResponseLanguage.HINGLISH)
     val taskKind = if (
       baseTaskKind == ChatTaskKind.GENERAL &&
       isFollowUp &&
@@ -827,20 +817,10 @@ object ChatPromptBuilder {
       null
     }
 
-    val codeDiagnosticHint = if (taskKind == ChatTaskKind.CODING) {
-      LocalReasoningToolkit.buildStaticDiagnosticHint(prompt)
-    } else {
-      ""
-    }
-
     // Recency placement: put context cue, verified reference facts & structured cues BEFORE the user's question.
     val modelPrompt = buildString {
       if (isFollowUp && followUp.contextCue.isNotBlank()) {
         append(followUp.contextCue)
-        append("\n\n")
-      }
-      if (codeDiagnosticHint.isNotBlank()) {
-        append(codeDiagnosticHint)
         append("\n\n")
       }
       if (taskKind == ChatTaskKind.GENERAL && onlineContext.isNotBlank()) {
@@ -860,7 +840,6 @@ object ChatPromptBuilder {
         append("Answer each labeled part clearly:\n\n")
       }
       val hasPrefix = (isFollowUp && followUp.contextCue.isNotBlank()) ||
-        codeDiagnosticHint.isNotBlank() ||
         (taskKind == ChatTaskKind.GENERAL &&
           (onlineContext.isNotBlank() || mathGroundTruth != null || verifiedSolution != null || analysis.conditions.isNotEmpty() || analysis.subQuestions.size > 1))
       if (hasPrefix) {
@@ -927,15 +906,6 @@ object ChatPromptBuilder {
         }
       }
       ChatTaskKind.GENERAL -> {
-        val customLocaleCue = if (!isDevanagari && !isHinglish &&
-          preferredLanguage.isNotBlank() &&
-          !preferredLanguage.equals("English", ignoreCase = true) &&
-          !isExplicitLanguageSwitch
-        ) {
-          " Reply in $preferredLanguage unless the user asks otherwise."
-        } else {
-          ""
-        }
         buildString {
           append("You are $ASSISTANT_NAME, a smart, helpful assistant. Date: $todayText.")
           append(" Give a clear, logical, practical answer.")
@@ -949,7 +919,6 @@ object ChatPromptBuilder {
           }
           if (isDevanagari) append(" Reply in Hindi.")
           else if (isHinglish) append(" Reply in Hinglish.")
-          else append(customLocaleCue)
         }
       }
     }

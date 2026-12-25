@@ -11,84 +11,13 @@ on:
       create_release:
         description: "Publish APK as a GitHub Release"
         required: false
-        default: true
+        default: false
         type: boolean
 
 permissions:
   contents: write
 
-concurrency:
-  group: android-ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  publish-release:
-    name: Publish Latest GitHub Release APK
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_release == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Assemble & verify release APK from apk-parts
-        run: |
-          sh scripts/vercel-build.sh
-          mkdir -p dist
-          cp web/downloads/personal-ai.apk dist/personal-ai.apk
-          sha256sum dist/personal-ai.apk > dist/personal-ai.apk.sha256
-          ls -lh dist/personal-ai.apk
-          cat dist/personal-ai.apk.sha256
-
-      - name: Publish or update Latest GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          APP_VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)
-          APP_VERSION="${APP_VERSION:-1.5.0}"
-          APK_BYTES=$(wc -c < dist/personal-ai.apk | tr -d '[:space:]')
-          APK_MB=$(awk "BEGIN {printf \"%.1f MB\", ${APK_BYTES}/1048576}")
-          APK_SHA=$(awk '{print $1}' dist/personal-ai.apk.sha256 | head -n 1)
-
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            TAG="${GITHUB_REF_NAME}"
-            TITLE="Personal AI Android ${TAG} (Seetal)"
-          else
-            TAG="latest"
-            TITLE="Personal AI Android v${APP_VERSION} (Latest · Seetal)"
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -f "${TAG}" "${GITHUB_SHA}" || true
-            git push -f origin "refs/tags/${TAG}" || true
-          fi
-
-          cat > dist/release-notes.md <<EOF
-          Download **personal-ai.apk** below and install it on your **Android phone or tablet** (Android 7.0+ API 24, 64-bit & 32-bit ARM \`arm64-v8a\` + \`armeabi-v7a\`, 6–8 GB+ RAM recommended for E2B, 8–12 GB+ for E4B, ~3.0 GB free space).
-
-          - **Version:** \`v${APP_VERSION}\`
-          - **Size:** \`${APK_BYTES}\` bytes (\`~${APK_MB}\`)
-          - **SHA-256:** \`${APK_SHA}\`
-
-          ### Highlights (v${APP_VERSION} · Seetal)
-          - **Advanced Local Reasoning & Context (v1.5.0):** Multi-turn follow-up resolution (\`"second one"\`, \`"doosra wala"\`, \`"both"\`), ambiguity clarification, Hinglish app language support, deterministic calendar/age/LCM/GCD/prime/unit/stats toolkit, logical deduction, Hindi/Hinglish sanity checks, offline currency guard, and static code diagnostics
-          - **Upgraded Hybrid RAG & Memory (v1.5.0):** Balanced multi-document retrieval across PDF/OCR, DOCX (incl. headers/footers/footnotes), XLSX (currency & accounting normalization), PPTX, CSV & TXT, plus hybrid lexical + n-gram + concept memory search and verification across all 15 AI Tools
-          - **Android Parse & Size Optimization:** Built against **Android 16 SDK (\`compileSdk 36\`, \`targetSdk 35\`, \`minSdk 24\`)** with \`useLegacyPackaging = true\` (\`extractNativeLibs="true"\`), explicit **\`zipalign -P 16 4\`** + **v1 (JAR) + v2 + v3 APK Signature Schemes**, fixed Android 13+ monochrome adaptive icon vector, and R8 optimization for Android 7.0–16 phones & tablets
-          - **LiteRT-LM 0.21.0 + Gemma 4 E2B Default:** Stable \`.litertlm\` 1.9.0 external weights loading with cache cleanup and optional \`Gemma 4 E4B Instruct\` (~3.25 GB, Vision + Text, Apache 2.0, ungated) upgrade
-          EOF
-
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" dist/personal-ai.apk dist/personal-ai.apk.sha256 --clobber
-            gh release edit "${TAG}" --title "${TITLE}" --notes-file dist/release-notes.md --latest
-          else
-            gh release create "${TAG}" dist/personal-ai.apk dist/personal-ai.apk.sha256 \
-              --title "${TITLE}" \
-              --notes-file dist/release-notes.md \
-              --latest
-          fi
-
   build-and-test:
     name: Test & Build Personal AI APK
     runs-on: ubuntu-latest
@@ -98,17 +27,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "17"
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK licenses
-        run: yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
 
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
@@ -137,38 +63,57 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --max-workers=2
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
 
-      - name: Build Mobile & Tablet Debug APK (arm64-v8a + armeabi-v7a)
-        run: |
-          rm -f app/build/outputs/apk/debug/app-debug.apk
-          ./gradlew :app:assembleDebug -PmobileAbiOnly=true --no-daemon --max-workers=2
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon
 
-      - name: Align, sign & verify Gradle APK artifact (v1 + v2 + v3)
+      - name: Prepare downloadable APK artifact (arm64-v8a for phones & tablets)
         run: |
           mkdir -p dist
-          if [ -d "$ANDROID_SDK_ROOT/build-tools/36.0.0" ]; then
-            BUILD_TOOLS_DIR="$ANDROID_SDK_ROOT/build-tools/36.0.0"
-          else
-            BUILD_TOOLS_DIR=$(ls -d "$ANDROID_SDK_ROOT/build-tools/"* | grep -v -- '-rc' | sort -V | tail -n 1)
-          fi
-          "$BUILD_TOOLS_DIR/zipalign" -f -P 16 4 app/build/outputs/apk/debug/app-debug.apk dist/personal-ai-aligned.apk
+          python3 - << 'PY'
+          import zipfile
+
+          src = "app/build/outputs/apk/debug/app-debug.apk"
+          dst = "dist/personal-ai-unsigned.apk"
+          skip_prefixes = ("lib/x86/", "lib/x86_64/", "lib/armeabi-v7a/")
+          skip_exts = (".SF", ".RSA", ".DSA", ".EC")
+
+          with zipfile.ZipFile(src, "r") as zin, zipfile.ZipFile(dst, "w") as zout:
+              for info in zin.infolist():
+                  name = info.filename
+                  if name.startswith(skip_prefixes):
+                      continue
+                  upper = name.upper()
+                  if upper.startswith("META-INF/") and (upper.endswith(skip_exts) or upper == "META-INF/MANIFEST.MF"):
+                      continue
+                  data = zin.read(name)
+                  new_info = zipfile.ZipInfo(filename=name, date_time=(1981, 1, 1, 1, 1, 0))
+                  new_info.compress_type = info.compress_type
+                  new_info.create_system = 0
+                  new_info.external_attr = 0
+                  new_info.flag_bits = 0
+                  zout.writestr(new_info, data)
+          PY
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
+          "$BUILD_TOOLS_DIR/zipalign" -P 16 -f 4 dist/personal-ai-unsigned.apk dist/personal-ai-aligned.apk
           "$BUILD_TOOLS_DIR/apksigner" sign \
             --ks debug.keystore \
             --ks-pass pass:android \
             --ks-key-alias androiddebugkey \
             --key-pass pass:android \
+            --min-sdk-version 24 \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
-            --min-sdk-version 23 \
             --out dist/personal-ai.apk \
             dist/personal-ai-aligned.apk
-          rm -f dist/personal-ai-aligned.apk
           unzip -tq dist/personal-ai.apk
           "$BUILD_TOOLS_DIR/zipalign" -c -P 16 4 dist/personal-ai.apk
-          "$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 21 --verbose dist/personal-ai.apk | head -n 12
-          "$BUILD_TOOLS_DIR/aapt2" dump badging dist/personal-ai.apk | head -n 6
+          "$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 24 --verbose dist/personal-ai.apk
+          "$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 21 dist/personal-ai.apk
+          "$BUILD_TOOLS_DIR/aapt2" dump badging dist/personal-ai.apk | head -n 5
+          rm -f dist/personal-ai-unsigned.apk dist/personal-ai-aligned.apk
           ls -lh dist/personal-ai.apk
           sha256sum dist/personal-ai.apk
 
@@ -187,8 +132,25 @@ jobs:
         if: env.RELEASE_KEYSTORE_BASE64 != '' && env.STORE_PASSWORD != '' && env.KEY_PASSWORD != ''
         run: |
           echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
-          KEYSTORE_PATH="$PWD/my-upload-key.jks" ./gradlew :app:assembleRelease -PmobileAbiOnly=true --no-daemon --max-workers=2
+          KEYSTORE_PATH="$PWD/my-upload-key.jks" ./gradlew :app:assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk dist/personal-ai-release.apk
-          env GH_TOKEN="${{ github.token }}" gh release upload \
-            "${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}" \
-            dist/personal-ai-release.apk --clobber || true
+
+      - name: Publish GitHub Release (Latest APK)
+        if: github.event_name == 'push' || github.event.inputs.create_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/v') && format('Personal AI Android {0}', github.ref_name) || 'Personal AI Android (Latest)' }}
+          make_latest: "true"
+          body: |
+            Download **personal-ai.apk** below and install it on your **Android phone or tablet** (Android 7.0+ API 24, 64-bit ARM `arm64-v8a`, 6–8 GB+ RAM recommended for E2B, 8–12 GB+ for E4B, ~3.0 GB free space).
+
+            ### Highlights (v1.4 · Seetal)
+            - **LiteRT-LM 0.21.0 + Gemma 4 E2B Default:** Stable `.litertlm` 1.9.0 external weights loading with cache cleanup and CPU/text-only fallbacks across Chat & all 15 AI Tools
+            - **Security & Safe Document Parsing:** 100 MB attachment cap, canonical path containment, filename sanitization, ZIP entry-flood guards (`MAX_ZIP_ENTRIES = 2000`) on DOCX/XLSX/PPTX, and SHA-256 duplicate document detection
+            - **Smarter Reasoning, Honesty & Context:** Bilingual follow-up language inheritance, explicit topic resolution, fabricated confidence % scrubbing, multi-part completeness checks, Hinglish contradiction detection, and read-only code safety warnings (incl. Go, Rust, SQL, HTML, PHP)
+            - **Improved Local RAG & Memory:** Fixed `maxGrams` bound in `LocalVectorIndex`, added bilingual concept clusters (education, health, location, person, tech), and expanded rolling memory cues for Hindi/Hinglish and filenames
+            - **Hybrid Local Formats:** PDF (incl. scanned/mixed OCR), DOCX, XLSX, PPTX, TXT/MD/LOG, CSV/TSV (`text/markdown` & `text/tab-separated-values` picker support)
+            - **Optional Upgrade Model:** `Gemma 4 E4B Instruct` (~3.25 GB, Vision + Text, Apache 2.0, ungated)
+          files: |
+            dist/*.apk
