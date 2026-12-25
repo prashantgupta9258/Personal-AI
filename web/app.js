@@ -81,10 +81,14 @@
   }
 
   // Bind every external GitHub Releases and direct APK link explicitly
-  ["drawerReleasesLink", "sectionReleasesLink", "modalReleasesLink"].forEach(function (id) {
+  ["drawerReleasesLink", "modalReleasesLink"].forEach(function (id) {
     const el = document.getElementById(id);
     if (el) el.href = releasesPageUrl;
   });
+  const sectionReleasesLink = document.getElementById("sectionReleasesLink");
+  if (sectionReleasesLink) {
+    sectionReleasesLink.href = releaseApkUrl;
+  }
 
   document.querySelectorAll("[data-action='download-apk']").forEach(function (el) {
     if (el.tagName === "A") {
@@ -127,8 +131,13 @@
         }
         const contentLength = parseInt(res.headers.get("content-length") || "0", 10);
         const minExpectedBytes = cfg.expectedMinBytes || 25 * 1024 * 1024;
-        if (contentLength > 0 && contentLength < minExpectedBytes) {
-          fallbackToGitHubRelease("Incomplete APK (" + formatMb(contentLength) + ")");
+        const exactExpectedBytes = cfg.expectedExactBytes || 0;
+        if (contentLength > 0 && (contentLength < minExpectedBytes || (exactExpectedBytes > 0 && contentLength !== exactExpectedBytes))) {
+          fallbackToGitHubRelease(
+            contentLength < minExpectedBytes
+              ? "Incomplete APK (" + formatMb(contentLength) + ")"
+              : "Stale host APK (" + formatMb(contentLength) + " != expected " + formatMb(exactExpectedBytes) + ")"
+          );
           return null;
         }
         if (contentLength > 0) {
