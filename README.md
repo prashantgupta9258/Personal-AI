@@ -1,12 +1,14 @@
 # Personal AI (Android Phone & Tablet + GitHub + Vercel)
 
-**Personal AI (Seetal v1.4)** is a native Kotlin + Jetpack Compose Android assistant for **phones and tablets** powered by **`Gemma 4 E2B Instruct`** as the default auto-download on-device model (**Vision + Text**, **`LiteRT-LM 0.21.0`**) with **`Gemma 4 E4B Instruct`** as an optional higher-accuracy upgrade. It features **hybrid offline RAG** (vector + BM25 + bilingual concept clusters), **PDF (incl. scanned & mixed OCR), DOCX, XLSX, PPTX, TXT/MD/LOG, and CSV/TSV** parsing with SHA-256 duplicate detection, layout-aware offline OCR, complete code generation with auto-continuation and static syntax/security scanning, bilingual context resolution, rolling conversation memory, Writing Mail, 15 AI Tools, foreground-only online quick facts, and **7-day auto-delete storage optimization**.
+**Personal AI (Seetal v1.4.1)** is a native Kotlin + Jetpack Compose Android assistant for **phones and tablets** powered by **`Gemma 4 E2B Instruct`** as the default auto-download on-device model (**Vision + Text**, **`LiteRT-LM 0.21.0`**) with **`Gemma 4 E4B Instruct`** as an optional higher-accuracy upgrade. It features **hybrid offline RAG** (vector + BM25 + bilingual concept clusters), **PDF (incl. scanned & mixed OCR), DOCX, XLSX, PPTX, TXT/MD/LOG, and CSV/TSV** parsing with SHA-256 duplicate detection, layout-aware offline OCR, complete code generation with auto-continuation and static syntax/security scanning, bilingual context resolution, rolling conversation memory, Writing Mail, 15 AI Tools, foreground-only online quick facts, and **7-day auto-delete storage optimization**.
 
-## Latest APK Build (`v1.4`, `versionCode 5`)
+## Latest APK Build (`v1.4.1`, `versionCode 6`)
 
-- **Size:** `~68 MB` (`71,131,789` bytes, 64-bit `arm64-v8a`, clean repack + 16KB aligned + v1/v2/v3 signed)
-- **Chunks:** `apk-parts/personal-ai.apk.part00` .. `part07` (8 chunks, `< 9.5 MB` each, protected by `.gitattributes` binary rules)
-- **SHA-256:** `176d6d8df5d72061c334ccaaa9255fa3c47b8a2b064a821826c4e2dd5c1885ca`
+- **Direct APK Download (GitHub Releases):** [`personal-ai.apk` (Latest)](https://github.com/prashantgupta9258/Personal-AI/releases/latest/download/personal-ai.apk) · [All Releases](https://github.com/prashantgupta9258/Personal-AI/releases)
+- **GitHub Pages Download Portal:** [`prashantgupta9258.github.io/Personal-AI/`](https://prashantgupta9258.github.io/Personal-AI/)
+- **Size:** `~87 MB` (`90,836,361` bytes, pure untouched Gradle AGP build for `arm64-v8a` + `armeabi-v7a`, 16KB aligned + v2 signed)
+- **Chunks:** `apk-parts/personal-ai.apk.part00` .. `part09` (10 chunks, `< 9.5 MB` each, protected by `.gitattributes` binary rules)
+- **SHA-256:** `d3a54420e3c433b49318e02d352eba66e4cb36f0e1ee409e11d40958556348bb`
 - **Runtime:** `LiteRT-LM 0.21.0` (supports Gemma 4 `.litertlm` format `1.9.0` externalized `TFLiteWeights` with automatic cache cleanup and CPU/text-only fallbacks)
 - **Master Upgrade (v1.4):** Attachment size/path hardening, OOXML ZIP entry-flood guards, SHA-256 duplicate document detection, `LocalVectorIndex` `maxGrams` fix + new bilingual concept clusters, bilingual follow-up language inheritance, fabricated confidence % scrubbing, multi-part completeness checks, Hinglish contradiction detection, and read-only code security warnings (incl. Go, Rust, SQL, HTML, PHP, Dart, Swift)
 - **Default Auto-Download Model:** `Gemma 4 E2B Instruct` (`~2.3 GB` / `2.48 GB` decimal, Vision + Text, Apache 2.0, ungated)
@@ -15,25 +17,24 @@
 ## Project Structure
 
 - `app/` — Native Android phone & tablet application (`com.aistudio.personalai.vktqzm`, adaptive `PermanentNavigationDrawer` on `≥840 dp` tablets and 3-column grid on `≥600 dp`)
-- `apk-parts/` — Signed `arm64-v8a` APK split into `< 9.5 MB` chunks (reassembled automatically on Vercel and GitHub Pages)
+- `apk-parts/` — Signed `arm64-v8a` APK split into `< 9.5 MB` chunks (reassembled automatically on Vercel, GitHub Pages, and GitHub Releases)
 - `web/` — Phone & tablet responsive static Download Portal with a slide-out **Menu → Download App (.apk)** option (works on **Vercel** and **GitHub Pages**)
 - `vercel.json` — Ready-to-deploy Vercel configuration that assembles `apk-parts/` → `web/downloads/personal-ai.apk` with exact byte/SHA-256 verification and proper APK headers
-- `.github/workflows/android-build.yml` — Runs unit tests, builds & cleanly repacks `personal-ai.apk`, verifies alignment/signatures, and attaches APK to GitHub Releases on pushes / `v*` tags
+- `.github/workflows/android-build.yml` — Immediately publishes & updates the `latest` GitHub Release APK (`personal-ai.apk`) from `apk-parts/`, runs unit tests, builds & verifies APK from source
 - `.github/workflows/deploy-pages.yml` — Assembles & verifies APK from `apk-parts/` and deploys the Download Portal to **GitHub Pages**
 
 ---
 
-## 1. Deploy on GitHub (Auto-Build APK + Download Portal)
+## 1. Deploy on GitHub (Auto-Update Releases APK + GitHub Pages Portal)
 
 1. Push this repository to GitHub (`prashantgupta9258/Personal-AI`) using the **GitHub** button in AI Studio.
 2. Open your repo **Settings → Actions → General → Workflow permissions** and select **Read and write permissions**.
-3. To publish a downloadable APK for users, push a version tag:
+3. Every push to `main` automatically updates the **`latest` GitHub Release** (`https://github.com/prashantgupta9258/Personal-AI/releases/latest/download/personal-ai.apk`), and pushing a `v*` tag creates a versioned release:
    ```bash
-   git tag v1.4
-   git push origin v1.4
+   git tag v1.4.1
+   git push origin v1.4.1
    ```
-   GitHub Actions will test, build, and attach **`personal-ai.apk`** to **Releases** automatically.
-4. Optional **GitHub Pages**: Go to **Settings → Pages → Source → GitHub Actions** to make the Download Portal live on `https://prashantgupta9258.github.io/Personal-AI/`.
+4. **GitHub Pages Portal:** Go to **Settings → Pages → Build and deployment → Source** and select **GitHub Actions** (not "Deploy from a branch") so `https://prashantgupta9258.github.io/Personal-AI/` updates automatically on every push.
 
 *(Optional signed release build: add `RELEASE_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` in GitHub Repo Secrets.)*
 
@@ -51,15 +52,15 @@ Vercel hosts the fast **Personal AI Download Portal** (`web/`), and `vercel.json
 
 ## 3. Install / Build on Android Phone or Tablet
 
-- **Users:** Download `personal-ai.apk` (~68 MB) from the Vercel/GitHub portal or GitHub Releases, allow **Install unknown apps**, and tap the APK to install. On first launch with Wi-Fi and sufficient storage, **`Gemma 4 E2B Instruct`** (~2.3 GB) downloads automatically. To upgrade later, open **AI Models** and download **`Gemma 4 E4B Instruct`** (~3.25 GB).
+- **Users:** Download `personal-ai.apk` (~87 MB) from the Vercel/GitHub portal or GitHub Releases, allow **Install unknown apps**, and tap the APK to install. On first launch with Wi-Fi and sufficient storage, **`Gemma 4 E2B Instruct`** (~2.3 GB) downloads automatically. To upgrade later, open **AI Models** and download **`Gemma 4 E4B Instruct`** (~3.25 GB).
 - **Developers (Android Studio):** Open the project root in Android Studio, sync Gradle, connect an Android phone or tablet with USB Debugging enabled, and click **Run** (or **Build → Build APK(s)**).
 
 ### Phone & Tablet Requirements
 
 - **Devices:** Android phones & tablets (adaptive layout for portrait, landscape & wide screens)
-- **OS & CPU:** Android 7.0 (API 24)+ · 64-bit ARM (`arm64-v8a`)
+- **OS & CPU:** Android 7.0 (API 24)+ · ARM (`arm64-v8a` + `armeabi-v7a`, 64-bit recommended for Gemma 4)
 - **RAM:** 6 GB+ (**8 GB+ recommended**) for `Gemma 4 E2B Instruct` · 8 GB+ (**12 GB+ recommended**) for `Gemma 4 E4B Instruct`
-- **Free Storage:** ~3.0 GB free for E2B (~68 MB APK + ~2.3 GB model + headroom) · ~4.0 GB for E4B
+- **Free Storage:** ~3.0 GB free for E2B (~87 MB APK + ~2.3 GB model + headroom) · ~4.0 GB for E4B
 - **Supported Files:** PDF (incl. scanned & mixed OCR up to 40 pages), DOCX, XLSX, PPTX, TXT/MD/LOG, CSV/TSV · JPEG, PNG, WEBP (direct Vision + offline OCR)
 - **Auto-Delete:** Chats, photos, and documents auto-delete after **7 days** by default (configurable in **Storage Management**)
 - **Internet:** Zero background usage — first-time model download + optional foreground-only quick facts (~1–5 KB)

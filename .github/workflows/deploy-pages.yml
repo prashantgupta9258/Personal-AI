@@ -6,6 +6,7 @@ on:
     paths:
       - "web/**"
       - "apk-parts/**"
+      - "scripts/vercel-build.sh"
       - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 
@@ -29,13 +30,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Assemble & verify downloadable APK from parts
-        run: |
-          mkdir -p web/downloads
-          LC_ALL=C sh -c 'cat apk-parts/personal-ai.apk.part*' > web/downloads/personal-ai.apk
-          test "$(wc -c < web/downloads/personal-ai.apk)" -eq 71131789
-          echo "176d6d8df5d72061c334ccaaa9255fa3c47b8a2b064a821826c4e2dd5c1885ca  web/downloads/personal-ai.apk" | sha256sum -c -
-          unzip -tq web/downloads/personal-ai.apk
-          ls -lh web/downloads/personal-ai.apk
+        run: sh scripts/vercel-build.sh
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

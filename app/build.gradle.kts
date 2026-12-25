@@ -16,8 +16,14 @@ android {
     applicationId = "com.aistudio.personalai.vktqzm"
     minSdk = 24
     targetSdk = 37
-    versionCode = 5
-    versionName = "1.4"
+    versionCode = 6
+    versionName = "1.4.1"
+
+    if (providers.gradleProperty("mobileAbiOnly").orNull == "true") {
+      ndk {
+        abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+      }
+    }
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

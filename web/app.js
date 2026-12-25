@@ -56,10 +56,18 @@
   if (heroMeta) {
     heroMeta.textContent =
       (cfg.minAndroid || "Android 7.0+ (API 24)") +
-      " · 64-bit ARM · " +
+      " · ARM64 + ARMv7 · " +
       (cfg.minRam || "5 GB min · 6 GB+ recommended RAM") +
       " · " +
-      (cfg.apkSizeLabel || "~68 MB APK (+2.3 GB model)");
+      (cfg.apkSizeLabel || "~87 MB APK (+2.3 GB model)");
+  }
+
+  const footerText = document.querySelector(".footer p");
+  if (footerText && cfg.version) {
+    footerText.textContent =
+      "Personal AI (Seetal v" +
+      cfg.version +
+      ") · Gemma 4 E2B / E4B Instruct · Updated for Mobile, Tablet, GitHub & Vercel";
   }
 
   const statusNote = document.getElementById("downloadStatusNote");
@@ -121,7 +129,7 @@
         const minExpectedBytes = cfg.expectedMinBytes || 50 * 1024 * 1024;
         if (contentLength > 0 && contentLength < minExpectedBytes) {
           apkState = "missing";
-          apkFailureReason = "The hosted APK file looks incomplete (" + formatMb(contentLength) + " — expected ~68 MB).";
+          apkFailureReason = "The hosted APK file looks incomplete (" + formatMb(contentLength) + " — expected ~87 MB).";
           updateStatusNote(
             "Hosted APK looks incomplete (" +
               formatMb(contentLength) +
@@ -143,7 +151,7 @@
           if (drawerMeta) {
             drawerMeta.textContent =
               detectedSizeLabel +
-              " APK (Phone & Tablet arm64-v8a) · +2.3 GB Gemma 4 E2B Instruct · " +
+              " APK (arm64-v8a + armeabi-v7a) · +2.3 GB Gemma 4 E2B Instruct · " +
               (cfg.minAndroid || "Android 7.0+");
           }
         }
@@ -186,7 +194,7 @@
   function showDownloadModal(mode) {
     setDrawerOpen(false);
     if (!modal || !modalDirectLink) return;
-    const sizeText = detectedSizeLabel || "~68 MB";
+    const sizeText = detectedSizeLabel || "~87 MB";
 
     if (mode === "missing") {
       if (modalTitle) modalTitle.textContent = "APK not found on this host";
@@ -207,7 +215,7 @@
         modalBody.textContent =
           "Your download (" +
           sizeText +
-          ' Android Phone & Tablet 64-bit APK) has started. After it finishes, tap personal-ai.apk and allow "Install unknown apps" if asked.';
+          ' Android Phone & Tablet APK) has started. After it finishes, tap personal-ai.apk and allow "Install unknown apps" if asked.';
       }
       modalDirectLink.setAttribute("href", apkUrl);
       modalDirectLink.setAttribute("download", apkFileName);

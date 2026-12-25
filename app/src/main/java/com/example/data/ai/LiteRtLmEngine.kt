@@ -867,6 +867,10 @@ internal sealed class LoopCheckResult {
  */
 internal class RepetitionLoopGuard {
   private val punctuationOnlyLine = Regex("""^[\s{}()\[\];,.:`'"]*$""")
+  private val dividerOrBoilerplateLine = Regex(
+    """(-{6,}|={6,}|\*{6,}|_{6,})|^(?:std::)?(?:cout|cin|cerr|printf|scanf|getline|print|println|System\.out\.print(?:ln)?|return|break|continue|case\s+|default\s*:|//)""",
+    RegexOption.IGNORE_CASE,
+  )
   private val fencedBlockStart = Regex("""^```""")
 
   fun check(buffer: CharSequence): LoopCheckResult {
@@ -980,16 +984,20 @@ internal class RepetitionLoopGuard {
       }
     }
 
-    // 2c. Same substantial line repeated >= 3 times inside the last 40 non-empty lines
-    if (nonEmpty.size >= 6) {
+    // 2c. Same substantial non-boilerplate line repeated >= 4 times inside the last 40 non-empty lines
+    if (nonEmpty.size >= 8) {
       val windowStart = (nonEmpty.size - 40).coerceAtLeast(0)
       val latest = nonEmpty.last()
-      if (latest.trimmed.length >= 28 && !punctuationOnlyLine.matches(latest.trimmed) && !latest.trimmed.startsWith("```")) {
+      if (latest.trimmed.length >= 28 &&
+        !punctuationOnlyLine.matches(latest.trimmed) &&
+        !dividerOrBoilerplateLine.containsMatchIn(latest.trimmed) &&
+        !latest.trimmed.startsWith("```")
+      ) {
         var count = 0
         for (i in windowStart until nonEmpty.size) {
           if (nonEmpty[i].trimmed == latest.trimmed) count++
         }
-        if (count >= 3) {
+        if (count >= 4) {
           return LoopCheckResult.StopAndTruncate(latest.startOffset)
         }
       }
