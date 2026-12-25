@@ -147,7 +147,11 @@ jobs:
       - name: Align, sign & verify Gradle APK artifact (v1 + v2 + v3)
         run: |
           mkdir -p dist
-          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_SDK_ROOT/build-tools/"* | grep -v -- '-rc' | sort -V | tail -n 1)
+          if [ -d "$ANDROID_SDK_ROOT/build-tools/36.0.0" ]; then
+            BUILD_TOOLS_DIR="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          else
+            BUILD_TOOLS_DIR=$(ls -d "$ANDROID_SDK_ROOT/build-tools/"* | grep -v -- '-rc' | sort -V | tail -n 1)
+          fi
           "$BUILD_TOOLS_DIR/zipalign" -f -P 16 4 app/build/outputs/apk/debug/app-debug.apk dist/personal-ai-aligned.apk
           "$BUILD_TOOLS_DIR/apksigner" sign \
             --ks debug.keystore \
