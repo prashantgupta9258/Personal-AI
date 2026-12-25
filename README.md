@@ -8,7 +8,7 @@
 - **GitHub Pages Download Portal:** [`prashantgupta9258.github.io/Personal-AI/`](https://prashantgupta9258.github.io/Personal-AI/)
 - **Size:** `~36.6 MB` (`38,341,001` bytes, `compileSdk 36` / `targetSdk 35`, pure Gradle AGP + `zipalign -P 16 4` + `apksigner` build for `arm64-v8a` + `armeabi-v7a`, `useLegacyPackaging = true`, 16KB ELF alignment + **v1 JAR + v2 + v3 signed**, R8 optimized)
 - **Chunks:** `apk-parts/personal-ai.apk.part00` .. `part04` (5 chunks, `< 9.5 MB` each, protected by `.gitattributes` binary rules)
-- **SHA-256:** `e006a609c98ee5b0c23e41d524e513016f40e66f50964816efc65c98ee24d702`
+- **SHA-256:** `a0c460e98674e10731d50beb4973a2d0687eec49c05593b1384186f4ac005438`
 - **Runtime:** `LiteRT-LM 0.21.0` (supports Gemma 4 `.litertlm` format `1.9.0` externalized `TFLiteWeights` with automatic cache cleanup and CPU/text-only fallbacks)
 - **Assistant Upgrade (v1.5.0):** Multi-turn follow-up resolution (`"second one"`, `"doosra wala"`, `"both"`), Hinglish language selector, offline calendar/age/LCM/GCD/prime/unit/stats toolkit, syllogism & modus ponens logic, Hindi/Hinglish common-sense checks, balanced multi-doc RAG, hybrid `MemoryRetriever`, DOCX headers/footers/footnotes, XLSX accounting parsing, and verified 15 AI Tools
 - **Default Auto-Download Model:** `Gemma 4 E2B Instruct` (`~2.3 GB` / `2.48 GB` decimal, Vision + Text, Apache 2.0, ungated)

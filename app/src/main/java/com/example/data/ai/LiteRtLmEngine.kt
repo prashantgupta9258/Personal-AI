@@ -152,6 +152,7 @@ class LiteRtLmEngine(
       )
 
       val maxTokens = minOf(config.contextLength, model.contextWindowTokens)
+      var effectiveMaxTokens = maxTokens
       var fellBackToCpu = false
       var loadedVision = model.supportsVision
 
@@ -218,6 +219,23 @@ class LiteRtLmEngine(
           }
         }
 
+        // Low-RAM (e.g., 6 GB phone with tight free memory) fallback: cap KV cache at 1024 tokens text-only
+        if (maxTokens > 1024) {
+          val lowMemResult = runCatching {
+            tryInitEngine(
+              absolutePath = file.absolutePath,
+              backend = Backend.CPU(threadCount = cpuThreads.coerceAtMost(4)),
+              visionBackend = null,
+              maxNumTokens = 1024,
+            )
+          }
+          if (lowMemResult.isSuccess) {
+            loadedVision = false
+            effectiveMaxTokens = 1024
+            return@run Triple(lowMemResult.getOrThrow(), "CPU", null)
+          }
+        }
+
         return@withLock failLoad(model, firstCpuErr)
       }
 
@@ -226,12 +244,14 @@ class LiteRtLmEngine(
       loadedModelPath = file.absolutePath
       loadedBackendName = initOutcome.second
       loadedVisionBackendName = initOutcome.third
-      loadedContextLength = maxTokens
+      loadedContextLength = effectiveMaxTokens
       activeConversationId = null
       activeConfigSignature = null
 
       val modeLabel = if (loadedVision) "Vision + Text" else "Text only"
       val loadMsg = when {
+        effectiveMaxTokens < maxTokens ->
+          "${model.name} (Text only · ${effectiveMaxTokens}-token memory-saver) loaded on CPU."
         model.supportsVision && !loadedVision ->
           "${model.name} (Text only) loaded on CPU. Vision backend unavailable; OCR still works for images."
         fellBackToCpu ->
