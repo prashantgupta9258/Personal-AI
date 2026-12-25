@@ -222,6 +222,16 @@ object QuestionUnderstandingEngine {
     "simultanous" to "simultaneous",
     "trignometry" to "trigonometry",
     "pythagoras" to "pythagorean",
+    "advntages" to "advantages",
+    "disadvntages" to "disadvantages",
+    "explaination" to "explanation",
+    "langauge" to "language",
+    "probablity" to "probability",
+    "triangel" to "triangle",
+    "rectangel" to "rectangle",
+    "factrial" to "factorial",
+    "centigrade" to "celsius",
+    "farenheit" to "fahrenheit",
   )
 
   private val HINGLISH_MARKERS = setOf(
@@ -302,6 +312,8 @@ object QuestionUnderstandingEngine {
       conditions = conditions,
       language = language,
       hasPriorAssistant = hasPriorAssistant,
+      isFollowUp = isFollowUp,
+      referencedEntities = followUp.referencedEntities,
       hasImages = hasImages,
       hasAttachedDocs = hasAttachedDocs,
     )
@@ -785,6 +797,8 @@ object QuestionUnderstandingEngine {
     conditions: List<String>,
     language: ResponseLanguage,
     hasPriorAssistant: Boolean,
+    isFollowUp: Boolean,
+    referencedEntities: List<String>,
     hasImages: Boolean,
     hasAttachedDocs: Boolean,
   ): Pair<Boolean, String?> {
@@ -794,6 +808,7 @@ object QuestionUnderstandingEngine {
     val danglingRequests = setOf(
       "solve this", "solve it", "calculate this", "calculate it", "answer this",
       "explain this", "explain it", "fix this", "fix it", "do this", "check this",
+      "debug this", "debug it",
       "isko solve karo", "ise solve karo", "ye solve karo", "iska answer batao",
     )
     if (lower in danglingRequests && !hasPriorAssistant && !hasImages && !hasAttachedDocs) {
@@ -808,11 +823,29 @@ object QuestionUnderstandingEngine {
       return true to msg
     }
 
-    // 2. Numerical requests missing ALL required values (never guess fake numbers!)
+    // 1b. Bare comparison without two clear items to compare
+    val bareCompare = lower in setOf(
+      "compare both", "compare them", "which one is better", "which is better",
+      "dono ko compare karo", "dono me kya antar hai", "kaun sa better hai",
+    )
+    if (bareCompare && !hasAttachedDocs && !hasImages && referencedEntities.size < 2) {
+      val msg = when (language) {
+        ResponseLanguage.HINDI_DEVANAGARI ->
+          "कृपया वे दो चीज़ें या विकल्प स्पष्ट लिखें जिनकी तुलना (compare) आप चाहते हैं।"
+        ResponseLanguage.HINGLISH ->
+          "Please dono cheezein ya options clearly batayein jinhe compare karna hai — abhi mere paas comparison ke liye do clear items nahi hain."
+        ResponseLanguage.ENGLISH ->
+          "Which two options or items would you like me to compare? Please name both clearly."
+      }
+      return true to msg
+    }
+
+    // 2. Numerical requests missing ALL required values (fires on fresh turns OR topic switches!)
     val isBareCalculationVerb = Regex("""^(find|calculate|compute|solve|nikalo)\s+(the\s+)?""").containsMatchIn(lower)
     val asksConceptNotNumber = Regex("""\b(formula|define|definition|what is|explain|unit|units|si unit|law|meaning|kya hota|kya hai|theory|derive)\b""").containsMatchIn(lower)
+    val noResolvedContext = !hasImages && !hasAttachedDocs && (!hasPriorAssistant || !isFollowUp)
 
-    if (isBareCalculationVerb && !asksConceptNotNumber && quantities.isEmpty() && !hasImages && !hasAttachedDocs && !hasPriorAssistant) {
+    if (isBareCalculationVerb && !asksConceptNotNumber && quantities.isEmpty() && noResolvedContext) {
       val missingPrompt: String? = when {
         lower.contains("force") && subject == QuestionSubject.PHYSICS ->
           askMissing("force (F = m × a)", "mass (m in kg) and acceleration (a in m/s²)", language)
@@ -820,6 +853,8 @@ object QuestionUnderstandingEngine {
           askMissing("kinetic energy (KE = ½mv²)", "mass (m in kg) and velocity (v in m/s)", language)
         lower.contains("potential energy") ->
           askMissing("potential energy (PE = mgh)", "mass (m in kg) and height (h in m)", language)
+        lower.contains("speed") ->
+          askMissing("speed (v = d / t)", "distance and time", language)
         lower.contains("resistance") && "series" !in conditions && "parallel" !in conditions ->
           askMissing("resistance (R = V / I)", "voltage (V) and current (I), or resistor values", language)
         lower.contains("voltage") ->
@@ -828,8 +863,12 @@ object QuestionUnderstandingEngine {
           askMissing("current (I = V / R)", "voltage (V) and resistance (R)", language)
         lower.contains("molarity") ->
           askMissing("molarity (M = n / V)", "moles of solute (n) and volume of solution (V in L)", language)
+        lower.contains("compound interest") || lower.contains("simple interest") ->
+          askMissing("interest", "principal (P), annual rate (R%), and time (T in years)", language)
         lower.contains("area of circle") ->
           askMissing("area of a circle (A = πr²)", "the radius (r) or diameter", language)
+        lower.contains("area") && !lower.contains("surface area") ->
+          askMissing("area", "the shape (e.g., circle, rectangle, triangle) and its dimensions", language)
         lower.contains("quadratic") && !lower.contains("x") ->
           askMissing("a quadratic equation", "the equation (e.g., 2x^2 - 5x - 3 = 0)", language)
         else -> null
@@ -838,7 +877,7 @@ object QuestionUnderstandingEngine {
     }
 
     // 3. Only 1 numeric value when formula strictly needs 2 (without "from rest" etc.)
-    if (isBareCalculationVerb && !asksConceptNotNumber && quantities.size == 1 && !hasImages && !hasPriorAssistant) {
+    if (isBareCalculationVerb && !asksConceptNotNumber && quantities.size == 1 && noResolvedContext) {
       val missingTwo: String? = when {
         lower.contains("force") && !lower.contains("weight") ->
           askMissing("force (F = m × a)", "both mass (m) and acceleration (a) — I only found one value", language)

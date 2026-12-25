@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.personalai.vktqzm"
     minSdk = 24
     targetSdk = 35
-    versionCode = 8
-    versionName = "1.4.3"
+    versionCode = 9
+    versionName = "1.5.0"
 
     if (providers.gradleProperty("mobileAbiOnly").orNull == "true") {
       ndk {
@@ -81,6 +81,11 @@ android {
     localeFilters += listOf("en", "hi")
   }
   packaging {
+    jniLibs {
+      // Compress .so libraries inside the APK (extractNativeLibs="true"): cuts APK size by ~45%
+      // and avoids direct ZIP mmap/alignment parse quirks on Android 7.0+ and OEM installers.
+      useLegacyPackaging = true
+    }
     resources {
       excludes += listOf(
         "org/bouncycastle/pqc/**",
@@ -89,6 +94,8 @@ android {
         "META-INF/NOTICE*",
         "META-INF/*.version",
         "META-INF/androidx/**/LICENSE.txt",
+        "META-INF/com/android/build/gradle/**",
+        "META-INF/version-control-info.textproto",
       )
     }
   }

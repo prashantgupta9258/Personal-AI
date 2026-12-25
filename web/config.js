@@ -3,11 +3,11 @@
  */
 window.PERSONAL_AI_CONFIG = {
   appName: "Personal AI",
-  version: "1.4.3",
+  version: "1.5.0",
   apkFileName: "personal-ai.apk",
-  apkSizeLabel: "~61 MB APK (arm64-v8a + armeabi-v7a) · +2.3 GB Gemma 4 E2B Instruct",
-  expectedMinBytes: 50 * 1024 * 1024,
-  apkSha256: "3f5e76a53d9865babf5e4ed8f0b0c019835de5c75a810dbd4ec3019f6b8478be",
+  apkSizeLabel: "~36.6 MB APK (arm64-v8a + armeabi-v7a) · +2.3 GB Gemma 4 E2B Instruct",
+  expectedMinBytes: 25 * 1024 * 1024,
+  apkSha256: "e006a609c98ee5b0c23e41d524e513016f40e66f50964816efc65c98ee24d702",
   defaultModel: "Gemma 4 E2B Instruct (~2.3 GB, Vision + Text, mobile mix 2/4/8-bit)",
   optionalModel: "Gemma 4 E4B Instruct (~3.25 GB, Vision + Text, optional upgrade)",
   supportedDevices: "Android Phones & Tablets (64-bit & 32-bit ARM)",

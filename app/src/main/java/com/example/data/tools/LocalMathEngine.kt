@@ -459,7 +459,9 @@ object LocalMathEngine {
   private fun tryStatistics(raw: String): MathEngineResult? {
     val lower = raw.lowercase(Locale.ROOT)
     val isStats = lower.startsWith("stats:") || lower.startsWith("statistics:") ||
-      lower.startsWith("mean ") || lower.startsWith("median ") || lower.startsWith("std ")
+      lower.startsWith("mean ") || lower.startsWith("median ") || lower.startsWith("std ") ||
+      Regex("""^(?:find|calculate|compute|what\s+is)\s+(?:the\s+)?(?:mean|average|avg|median|mode|variance|standard\s+deviation|std\s*dev|stats)\s+(?:of|for)\b""")
+        .containsMatchIn(lower)
     if (!isStats) return null
 
     val numberMatches = Regex("-?\\d+(?:\\.\\d+)?").findAll(raw).mapNotNull { it.value.toDoubleOrNull() }.toList()
@@ -547,7 +549,7 @@ object LocalMathEngine {
   }
 
   private fun tryUnitConversion(raw: String): MathEngineResult? {
-    val match = Regex("^\\s*(-?\\d+(?:\\.\\d+)?)\\s*([a-zA-Z°²^0-9]+)\\s+(?:to|in|->)\\s+([a-zA-Z°²^0-9]+)\\s*$", RegexOption.IGNORE_CASE)
+    val match = Regex("^\\s*(?:convert\\s+)?(-?\\d+(?:\\.\\d+)?)\\s*([a-zA-Z°²^/0-9]+)\\s+(?:to|in|into|->)\\s+([a-zA-Z°²^/0-9]+)\\s*\\??$", RegexOption.IGNORE_CASE)
       .find(raw) ?: return null
     val value = match.groupValues[1].toDoubleOrNull() ?: return null
     val from = match.groupValues[2].lowercase(Locale.ROOT).replace("°", "")
@@ -605,6 +607,39 @@ object LocalMathEngine {
       "b" to 1.0, "kb" to 1024.0, "mb" to 1024.0.pow(2), "gb" to 1024.0.pow(3), "tb" to 1024.0.pow(4),
     )
     convertByFactor(value, from, to, dataBytes)?.let { return it }
+
+    val speedMps = mapOf(
+      "m/s" to 1.0, "mps" to 1.0, "km/h" to (1.0 / 3.6), "kmph" to (1.0 / 3.6),
+      "kph" to (1.0 / 3.6), "mph" to 0.44704, "knot" to 0.514444, "knots" to 0.514444,
+    )
+    convertByFactor(value, from, to, speedMps)?.let { return it }
+
+    val areaSqm = mapOf(
+      "cm2" to 0.0001, "cm^2" to 0.0001, "cm²" to 0.0001,
+      "m2" to 1.0, "m^2" to 1.0, "m²" to 1.0, "sqm" to 1.0,
+      "km2" to 1_000_000.0, "km^2" to 1_000_000.0, "km²" to 1_000_000.0,
+      "sqft" to 0.09290304, "ft2" to 0.09290304, "ft^2" to 0.09290304,
+      "acre" to 4046.8564224, "acres" to 4046.8564224, "hectare" to 10_000.0, "ha" to 10_000.0,
+    )
+    convertByFactor(value, from, to, areaSqm)?.let { return it }
+
+    val volumeLiters = mapOf(
+      "ml" to 0.001, "l" to 1.0, "liter" to 1.0, "liters" to 1.0, "litre" to 1.0, "litres" to 1.0,
+      "m3" to 1000.0, "m^3" to 1000.0, "gal" to 3.785411784, "gallon" to 3.785411784,
+    )
+    convertByFactor(value, from, to, volumeLiters)?.let { return it }
+
+    val energyJoules = mapOf(
+      "j" to 1.0, "kj" to 1000.0, "cal" to 4.184, "kcal" to 4184.0,
+      "wh" to 3600.0, "kwh" to 3_600_000.0,
+    )
+    convertByFactor(value, from, to, energyJoules)?.let { return it }
+
+    val pressurePa = mapOf(
+      "pa" to 1.0, "kpa" to 1000.0, "mpa" to 1_000_000.0,
+      "bar" to 100_000.0, "atm" to 101_325.0, "psi" to 6894.757293,
+    )
+    convertByFactor(value, from, to, pressurePa)?.let { return it }
 
     return null
   }

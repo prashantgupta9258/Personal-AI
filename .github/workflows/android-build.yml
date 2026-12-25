@@ -48,8 +48,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           APP_VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)
-          APP_VERSION="${APP_VERSION:-1.4.1}"
+          APP_VERSION="${APP_VERSION:-1.5.0}"
           APK_BYTES=$(wc -c < dist/personal-ai.apk | tr -d '[:space:]')
+          APK_MB=$(awk "BEGIN {printf \"%.1f MB\", ${APK_BYTES}/1048576}")
           APK_SHA=$(awk '{print $1}' dist/personal-ai.apk.sha256 | head -n 1)
 
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
@@ -65,20 +66,17 @@ jobs:
           fi
 
           cat > dist/release-notes.md <<EOF
-          Download **personal-ai.apk** below and install it on your **Android phone or tablet** (Android 7.0+ API 24, 64-bit ARM \`arm64-v8a\`, 6–8 GB+ RAM recommended for E2B, 8–12 GB+ for E4B, ~3.0 GB free space).
+          Download **personal-ai.apk** below and install it on your **Android phone or tablet** (Android 7.0+ API 24, 64-bit & 32-bit ARM \`arm64-v8a\` + \`armeabi-v7a\`, 6–8 GB+ RAM recommended for E2B, 8–12 GB+ for E4B, ~3.0 GB free space).
 
           - **Version:** \`v${APP_VERSION}\`
-          - **Size:** \`${APK_BYTES}\` bytes (\`~61 MB\`)
+          - **Size:** \`${APK_BYTES}\` bytes (\`~${APK_MB}\`)
           - **SHA-256:** \`${APK_SHA}\`
 
           ### Highlights (v${APP_VERSION} · Seetal)
-          - **Android Parse Fix (v1.4.3):** Built against stable **Android 16 SDK (\`compileSdk 36\`, \`targetSdk 35\`)**, removed duplicate \`<uses-native-library>\` manifest entries, kept clean unshrunk \`resources.arsc\`, and signed with full **v1 (JAR) + v2 + v3 APK Signature Schemes** + 16 KB alignment (\`arm64-v8a\` + \`armeabi-v7a\`) — fixes *"The system was unable to parse this APK file"* across Android 7.0–16 devices & OEM installers
-          - **APK Size Optimization:** Enabled R8 code shrinking, locale filtering (\`en\`/\`hi\`), and removal of unused libraries & BouncyCastle PQC tables — reducing APK size by ~30% (\`~87 MB\` → \`~61 MB\`)
-          - **Code Generation Bug Fix:** Fixed false-positive "got stuck repeating itself" rejection on valid multi-method C++/Java/Python OOP programs with repeated divider or I/O boilerplate lines, and salvaged valid code prefixes if a trailing loop occurs
-          - **LiteRT-LM 0.21.0 + Gemma 4 E2B Default:** Stable \`.litertlm\` 1.9.0 external weights loading with cache cleanup and CPU/text-only fallbacks across Chat & all 15 AI Tools
-          - **Security & Safe Document Parsing:** 100 MB attachment cap, canonical path containment, filename sanitization, ZIP entry-flood guards (\`MAX_ZIP_ENTRIES = 2000\`) on DOCX/XLSX/PPTX, and SHA-256 duplicate document detection
-          - **Smarter Reasoning, Honesty & Context:** Bilingual follow-up language inheritance, explicit topic resolution, fabricated confidence % scrubbing, multi-part completeness checks, Hinglish contradiction detection, and read-only code safety warnings
-          - **Optional Upgrade Model:** \`Gemma 4 E4B Instruct\` (~3.25 GB, Vision + Text, Apache 2.0, ungated)
+          - **Advanced Local Reasoning & Context (v1.5.0):** Multi-turn follow-up resolution (\`"second one"\`, \`"doosra wala"\`, \`"both"\`), ambiguity clarification, Hinglish app language support, deterministic calendar/age/LCM/GCD/prime/unit/stats toolkit, logical deduction, Hindi/Hinglish sanity checks, offline currency guard, and static code diagnostics
+          - **Upgraded Hybrid RAG & Memory (v1.5.0):** Balanced multi-document retrieval across PDF/OCR, DOCX (incl. headers/footers/footnotes), XLSX (currency & accounting normalization), PPTX, CSV & TXT, plus hybrid lexical + n-gram + concept memory search and verification across all 15 AI Tools
+          - **Android Parse & Size Optimization:** Built against **Android 16 SDK (\`compileSdk 36\`, \`targetSdk 35\`, \`minSdk 24\`)** with \`useLegacyPackaging = true\` (\`extractNativeLibs="true"\`), explicit **\`zipalign -P 16 4\`** + **v1 (JAR) + v2 + v3 APK Signature Schemes**, fixed Android 13+ monochrome adaptive icon vector, and R8 optimization for Android 7.0–16 phones & tablets
+          - **LiteRT-LM 0.21.0 + Gemma 4 E2B Default:** Stable \`.litertlm\` 1.9.0 external weights loading with cache cleanup and optional \`Gemma 4 E4B Instruct\` (~3.25 GB, Vision + Text, Apache 2.0, ungated) upgrade
           EOF
 
           if gh release view "${TAG}" >/dev/null 2>&1; then
@@ -146,10 +144,11 @@ jobs:
           rm -f app/build/outputs/apk/debug/app-debug.apk
           ./gradlew :app:assembleDebug -PmobileAbiOnly=true --no-daemon --max-workers=2
 
-      - name: Sign & verify pure Gradle APK artifact (v1 + v2 + v3)
+      - name: Align, sign & verify Gradle APK artifact (v1 + v2 + v3)
         run: |
           mkdir -p dist
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_SDK_ROOT/build-tools/"* | grep -v -- '-rc' | sort -V | tail -n 1)
+          "$BUILD_TOOLS_DIR/zipalign" -f -P 16 4 app/build/outputs/apk/debug/app-debug.apk dist/personal-ai-aligned.apk
           "$BUILD_TOOLS_DIR/apksigner" sign \
             --ks debug.keystore \
             --ks-pass pass:android \
@@ -158,9 +157,10 @@ jobs:
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
-            --min-sdk-version 24 \
+            --min-sdk-version 23 \
             --out dist/personal-ai.apk \
-            app/build/outputs/apk/debug/app-debug.apk
+            dist/personal-ai-aligned.apk
+          rm -f dist/personal-ai-aligned.apk
           unzip -tq dist/personal-ai.apk
           "$BUILD_TOOLS_DIR/zipalign" -c -P 16 4 dist/personal-ai.apk
           "$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 21 --verbose dist/personal-ai.apk | head -n 12

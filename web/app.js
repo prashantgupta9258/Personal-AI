@@ -59,7 +59,7 @@
       " · ARM64 + ARMv7 · " +
       (cfg.minRam || "5 GB min · 6 GB+ recommended RAM") +
       " · " +
-      (cfg.apkSizeLabel || "~61 MB APK (+2.3 GB model)");
+      (cfg.apkSizeLabel || "~36.6 MB APK (+2.3 GB model)");
   }
 
   const footerText = document.querySelector(".footer p");
@@ -126,7 +126,7 @@
           return null;
         }
         const contentLength = parseInt(res.headers.get("content-length") || "0", 10);
-        const minExpectedBytes = cfg.expectedMinBytes || 50 * 1024 * 1024;
+        const minExpectedBytes = cfg.expectedMinBytes || 25 * 1024 * 1024;
         if (contentLength > 0 && contentLength < minExpectedBytes) {
           fallbackToGitHubRelease("Incomplete APK (" + formatMb(contentLength) + ")");
           return null;
@@ -204,7 +204,7 @@
   function showDownloadModal(mode) {
     setDrawerOpen(false);
     if (!modal || !modalDirectLink) return;
-    const sizeText = detectedSizeLabel || "~61 MB";
+    const sizeText = detectedSizeLabel || "~36.6 MB";
 
     if (mode === "missing") {
       if (modalTitle) modalTitle.textContent = "APK not found on this host";

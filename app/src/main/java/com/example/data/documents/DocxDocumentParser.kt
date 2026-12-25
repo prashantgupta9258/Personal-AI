@@ -40,6 +40,7 @@ class DocxDocumentParser : DocumentParser {
 
       var documentXml: ByteArray? = null
       var coreXml: ByteArray? = null
+      val supplementalXmls = sortedMapOf<String, ByteArray>()
       var totalUncompressedBytes = 0L
 
       try {
@@ -58,7 +59,11 @@ class DocxDocumentParser : DocumentParser {
               throw DocumentParseException.CorruptedFile("Invalid archive entry detected in DOCX.")
             }
 
-            if (name == "word/document.xml" || name == "docProps/core.xml") {
+            val isSupplemental = name == "word/footnotes.xml" ||
+              (name.startsWith("word/header") && name.endsWith(".xml")) ||
+              (name.startsWith("word/footer") && name.endsWith(".xml"))
+
+            if (name == "word/document.xml" || name == "docProps/core.xml" || isSupplemental) {
               val buffer = ByteArrayOutputStream()
               val chunk = ByteArray(8192)
               var entryBytes = 0L
@@ -74,8 +79,11 @@ class DocxDocumentParser : DocumentParser {
                 }
                 buffer.write(chunk, 0, read)
               }
-              if (name == "word/document.xml") documentXml = buffer.toByteArray()
-              if (name == "docProps/core.xml") coreXml = buffer.toByteArray()
+              when {
+                name == "word/document.xml" -> documentXml = buffer.toByteArray()
+                name == "docProps/core.xml" -> coreXml = buffer.toByteArray()
+                else -> supplementalXmls[name] = buffer.toByteArray()
+              }
             }
             zip.closeEntry()
             entry = zip.nextEntry
@@ -97,7 +105,34 @@ class DocxDocumentParser : DocumentParser {
 
       onProgress("Extracting document structure…", 0.45f)
       val metadata = coreXml?.let { parseCoreMetadata(it) } ?: DocumentMetadata()
-      val sections = parseDocumentXml(xmlBytes)
+      val baseSections = parseDocumentXml(xmlBytes).toMutableList()
+      if (supplementalXmls.isNotEmpty()) {
+        val notesText = buildString {
+          supplementalXmls.forEach { (partName, bytes) ->
+            val partSections = parseDocumentXml(bytes)
+            val joined = partSections.joinToString("\n") { it.content }.trim()
+            if (joined.length >= 4) {
+              val label = when {
+                partName.contains("footnote") -> "Footnotes"
+                partName.contains("header") -> "Header"
+                else -> "Footer"
+              }
+              append("[$label]\n").append(joined).append("\n\n")
+            }
+          }
+        }.trim()
+        if (notesText.isNotEmpty()) {
+          val nextPage = (baseSections.maxOfOrNull { it.pageNumber } ?: 0) + 1
+          baseSections.add(
+            ParsedSection(
+              pageNumber = nextPage,
+              sectionTitle = "Headers & Footnotes",
+              content = notesText,
+            )
+          )
+        }
+      }
+      val sections = baseSections.toList()
 
       if (sections.isEmpty()) {
         throw DocumentParseException.EmptyDocument("No readable text found inside this DOCX file.")

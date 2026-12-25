@@ -182,9 +182,10 @@ object CommonSenseEngine {
       )
     }
 
-    // 4. Deterministic Logical Deductions (transitive ordering, inequalities, syllogism, day-shift)
+    // 4. Deterministic Logical Deductions (transitive ordering, inequalities, syllogism, conditional, day-shift)
     tryTransitiveLogic(q)?.let { return it }
     trySyllogism(q)?.let { return it }
+    tryConditionalLogic(q)?.let { return it }
     tryDayShift(q)?.let { return it }
 
     // 5. Everyday Practical Common-Sense Situations (cause-effect & safety)
@@ -214,7 +215,11 @@ object CommonSenseEngine {
       if (negCheck || decimalOverOne || q.contains("%")) {
         return CommonSenseResult(
           kind = CommonSenseKind.IMPOSSIBLE_PREMISE,
-          response = "A probability must always be between **0 and 1** (or **0% to 100%**). A probability below 0 or above 100% is mathematically impossible.",
+          response = when (lang) {
+            ResponseLanguage.HINGLISH -> "Probability hamesha **0 se 1** (ya **0% se 100%**) ke beech hoti hai. 0 se kam ya 100% se zyada probability possible nahi hai."
+            ResponseLanguage.HINDI_DEVANAGARI -> "प्रायिकता (probability) हमेशा **0 से 1** (या **0% से 100%**) के बीच होती है। इससे कम या अधिक मान संभव नहीं है।"
+            else -> "A probability must always be between **0 and 1** (or **0% to 100%**). A probability below 0 or above 100% is mathematically impossible."
+          },
           confidence = AnswerConfidence.HIGH_CONFIDENCE,
           reason = "Probability outside [0, 1] / [0%, 100%].",
         )
@@ -224,9 +229,47 @@ object CommonSenseEngine {
     if (IMPOSSIBLE_HOURS_REGEX.containsMatchIn(q)) {
       return CommonSenseResult(
         kind = CommonSenseKind.IMPOSSIBLE_PREMISE,
-        response = "A standard day on Earth has only **24 hours**, so having more than 24 hours in a single day is not possible.",
+        response = when (lang) {
+          ResponseLanguage.HINGLISH -> "Earth par ek din me sirf **24 hours** hote hain, isliye 24 ghante se zyada ek din me possible nahi hain."
+          ResponseLanguage.HINDI_DEVANAGARI -> "पृथ्वी पर एक दिन में केवल **24 घंटे** होते हैं, इसलिए एक दिन में इससे अधिक घंटे संभव नहीं हैं।"
+          else -> "A standard day on Earth has only **24 hours**, so having more than 24 hours in a single day is not possible."
+        },
         confidence = AnswerConfidence.HIGH_CONFIDENCE,
         reason = "Detected impossible hours in one day.",
+      )
+    }
+
+    // Impossible calendar dates like "February 30", "Feb 31", "April 31"
+    val badMonthDay = Regex(
+      """\b(?:(february|feb)\s+(30|31)|(april|apr|june|jun|september|sep|sept|november|nov)\s+31)\b""",
+      RegexOption.IGNORE_CASE,
+    ).find(q)
+    if (badMonthDay != null) {
+      val datePhrase = badMonthDay.value
+      return CommonSenseResult(
+        kind = CommonSenseKind.IMPOSSIBLE_PREMISE,
+        response = when (lang) {
+          ResponseLanguage.HINGLISH -> "**$datePhrase** calendar me exist nahi karta — February me maximum 28/29 din aur April/June/September/November me maximum 30 din hote hain."
+          ResponseLanguage.HINDI_DEVANAGARI -> "**$datePhrase** कैलेंडर में संभव नहीं है — फरवरी में 28/29 दिन और अप्रैल/जून/सितंबर/नवंबर में अधिकतम 30 दिन होते हैं।"
+          else -> "**$datePhrase** does not exist on the calendar (February has at most 28–29 days, and April, June, September, and November have 30 days)."
+        },
+        confidence = AnswerConfidence.HIGH_CONFIDENCE,
+        reason = "Impossible calendar date ($datePhrase).",
+      )
+    }
+
+    // Negative mass / distance / length contradiction
+    val negPhysical = Regex("""\b(mass|distance|length|radius|height|width)\s+(?:of|=|is)\s*-\d+(?:\.\d+)?\b""", RegexOption.IGNORE_CASE).find(q)
+    if (negPhysical != null) {
+      return CommonSenseResult(
+        kind = CommonSenseKind.IMPOSSIBLE_PREMISE,
+        response = when (lang) {
+          ResponseLanguage.HINGLISH -> "${negPhysical.groupValues[1].replaceFirstChar { it.uppercaseChar() }} negative nahi ho sakta — physical dimensions/mass hamesha 0 ya positive hote hain."
+          ResponseLanguage.HINDI_DEVANAGARI -> "${negPhysical.groupValues[1]} ऋणात्मक नहीं हो सकता — कृपया मान जांचें।"
+          else -> "A physical **${negPhysical.groupValues[1].lowercase()}** cannot be negative. Please provide a non-negative value."
+        },
+        confidence = AnswerConfidence.HIGH_CONFIDENCE,
+        reason = "Negative physical magnitude detected.",
       )
     }
 
@@ -234,7 +277,11 @@ object CommonSenseEngine {
     if (lower.contains("boil") && lower.contains("water") && lower.contains("freeze")) {
       return CommonSenseResult(
         kind = CommonSenseKind.IMPOSSIBLE_PREMISE,
-        response = "No — boiling water heats it up (to 100 °C at sea level) and turns it into steam. To freeze water into ice, you need to **cool it to 0 °C (32 °F) or below**.",
+        response = when (lang) {
+          ResponseLanguage.HINGLISH -> "Nahi — paani boil karne se wo garam hokar steam banta hai. Ice jamane ke liye paani ko **0 °C (32 °F) ya usse neeche cool** karna padta hai."
+          ResponseLanguage.HINDI_DEVANAGARI -> "नहीं — पानी उबालने से भाप बनता है। बर्फ जमाने के लिए पानी को **0 °C या उससे नीचे ठंडा** करना आवश्यक है।"
+          else -> "No — boiling water heats it up (to 100 °C at sea level) and turns it into steam. To freeze water into ice, you need to **cool it to 0 °C (32 °F) or below**."
+        },
         confidence = AnswerConfidence.HIGH_CONFIDENCE,
         reason = "Thermodynamic contradiction (boiling vs freezing).",
       )
@@ -248,9 +295,14 @@ object CommonSenseEngine {
       if (mins > 0.0) {
         val speedKmh = km / (mins / 60.0)
         if (speedKmh > 15.0) {
+          val fmtSpeed = "%.1f".format(Locale.US, speedKmh)
           return CommonSenseResult(
             kind = CommonSenseKind.IMPOSSIBLE_PREMISE,
-            response = "That isn't physically realistic for normal walking: **$km km in $mins minutes** requires a speed of **${"%.1f".format(Locale.US, speedKmh)} km/h**, whereas average human walking speed is only about **4–6 km/h**.",
+            response = when (lang) {
+              ResponseLanguage.HINGLISH -> "Normal walking ke liye ye realistic nahi hai: **$km km in $mins minutes** ka matlab **$fmtSpeed km/h** speed hogi, jabki normal insaan 4–6 km/h se chalta hai."
+              ResponseLanguage.HINDI_DEVANAGARI -> "सामान्य पैदल चलने के लिए यह व्यावहारिक नहीं है: **$km किमी / $mins मिनट** की गति **$fmtSpeed किमी/घंटा** होती है, जबकि सामान्य चाल 4–6 किमी/घंटा है।"
+              else -> "That isn't physically realistic for normal walking: **$km km in $mins minutes** requires a speed of **$fmtSpeed km/h**, whereas average human walking speed is only about **4–6 km/h**."
+            },
             confidence = AnswerConfidence.HIGH_CONFIDENCE,
             reason = "Speed sanity check failed (${speedKmh} km/h walking).",
           )
@@ -268,7 +320,6 @@ object CommonSenseEngine {
       val qLeft = m.groupValues[4].uppercase(Locale.ROOT)
       val op = m.groupValues[5]
       val qRight = m.groupValues[6].uppercase(Locale.ROOT)
-      // Known chain: a > b > c => a > c (true), c < a (true), c > a (false), a < c (false)
       val answer = when {
         qLeft == a && qRight == c && op == ">" -> "**Yes**, $a > $c is **true** (by transitivity: $a > ${m.groupValues[2].uppercase()} > $c)."
         qLeft == c && qRight == a && op == "<" -> "**Yes**, $c < $a is **true** (because $a > $c)."
@@ -326,21 +377,70 @@ object CommonSenseEngine {
   }
 
   private fun trySyllogism(q: String): CommonSenseResult? {
-    val m = SYLLOGISM_REGEX.find(q) ?: return null
-    val groupPlural = m.groupValues[1].lowercase(Locale.ROOT)
-    val category = m.groupValues[2].lowercase(Locale.ROOT)
-    val subject = m.groupValues[3]
-    val instanceType = m.groupValues[4].lowercase(Locale.ROOT)
-    val askedCategory = m.groupValues[5].lowercase(Locale.ROOT)
+    SYLLOGISM_REGEX.find(q)?.let { m ->
+      val groupPlural = m.groupValues[1].lowercase(Locale.ROOT)
+      val category = m.groupValues[2].lowercase(Locale.ROOT)
+      val subject = m.groupValues[3]
+      val instanceType = m.groupValues[4].lowercase(Locale.ROOT)
+      val askedCategory = m.groupValues[5].lowercase(Locale.ROOT)
 
-    val matchesGroup = groupPlural == instanceType || groupPlural == "${instanceType}s" || instanceType == "${groupPlural}s"
-    val matchesCat = category == askedCategory || category == "${askedCategory}s" || askedCategory == "${category}s"
-    if (matchesGroup && matchesCat) {
+      val matchesGroup = groupPlural == instanceType || groupPlural == "${instanceType}s" || instanceType == "${groupPlural}s"
+      val matchesCat = category == askedCategory || category == "${askedCategory}s" || askedCategory == "${category}s"
+      if (matchesGroup && matchesCat) {
+        return CommonSenseResult(
+          kind = CommonSenseKind.LOGIC_DEDUCTION,
+          response = "**Yes**, $subject is a $askedCategory.\n\n*Reasoning:* All $groupPlural are $category, and $subject is a $instanceType — so $subject must also be a $askedCategory.",
+          confidence = AnswerConfidence.HIGH_CONFIDENCE,
+          reason = "Valid categorical syllogism (Barbara / modus ponens).",
+        )
+      }
+    }
+
+    // Negation syllogism: "No <group> are <category>. <Subject> is a <instance>. Is <Subject> a <askedCategory>?"
+    val negMatch = Regex(
+      """\bno\s+([a-z]+)\s+are\s+([a-z]+)[.,;\s]+([A-Za-z]+)\s+is\s+an?\s+([a-z]+)[.,;\s]+is\s+\3\s+an?\s+([a-z]+)\??""",
+      RegexOption.IGNORE_CASE,
+    ).find(q)
+    if (negMatch != null) {
+      val groupPlural = negMatch.groupValues[1].lowercase(Locale.ROOT)
+      val category = negMatch.groupValues[2].lowercase(Locale.ROOT)
+      val subject = negMatch.groupValues[3]
+      val instanceType = negMatch.groupValues[4].lowercase(Locale.ROOT)
+      val askedCategory = negMatch.groupValues[5].lowercase(Locale.ROOT)
+      val matchesGroup = groupPlural == instanceType || groupPlural == "${instanceType}s" || instanceType == "${groupPlural}s"
+      val matchesCat = category == askedCategory || category == "${askedCategory}s" || askedCategory == "${category}s"
+      if (matchesGroup && matchesCat) {
+        return CommonSenseResult(
+          kind = CommonSenseKind.LOGIC_DEDUCTION,
+          response = "**No**, $subject is **not** a $askedCategory.\n\n*Reasoning:* Since no $groupPlural are $category, and $subject is a $instanceType, $subject cannot be a $askedCategory.",
+          confidence = AnswerConfidence.HIGH_CONFIDENCE,
+          reason = "Valid negative categorical syllogism (Celarent).",
+        )
+      }
+    }
+    return null
+  }
+
+  private fun tryConditionalLogic(q: String): CommonSenseResult? {
+    // Modus ponens: "If P, then Q. P happens. What happens / Does Q happen?"
+    val mp = Regex(
+      """^\s*if\s+([^,.?!]{4,60}),\s*(?:then\s+)?([^.?!]{4,60})[.;]\s+([^.?!]{4,60})[.;\s]+(?:does|will|is|what\s+happens)\b""",
+      RegexOption.IGNORE_CASE,
+    ).find(q) ?: return null
+    val antecedent = mp.groupValues[1].trim().lowercase(Locale.ROOT)
+    val consequent = mp.groupValues[2].trim()
+    val premiseFact = mp.groupValues[3].trim().lowercase(Locale.ROOT)
+    val antWords = antecedent.split(Regex("\\s+")).filter { it.length >= 3 }.toSet()
+    val factWords = premiseFact.split(Regex("\\s+")).filter { it.length >= 3 }.toSet()
+    if (antWords.isEmpty()) return null
+    val overlap = antWords.intersect(factWords).size.toDouble() / antWords.size
+    val negated = premiseFact.contains("not ") || premiseFact.contains("doesn't ") || premiseFact.contains("didn't ")
+    if (!negated && overlap >= 0.75) {
       return CommonSenseResult(
         kind = CommonSenseKind.LOGIC_DEDUCTION,
-        response = "**Yes**, $subject is a $askedCategory.\n\n*Reasoning:* All $groupPlural are $category, and $subject is a $instanceType — so $subject must also be a $askedCategory.",
+        response = "**Yes — $consequent.**\n\n*Reasoning (Modus Ponens):* Given `If $antecedent, then $consequent`, and `$premiseFact` holds true, the result **$consequent** follows logically.",
         confidence = AnswerConfidence.HIGH_CONFIDENCE,
-        reason = "Valid categorical syllogism (Barbara / modus ponens).",
+        reason = "Verified by modus ponens conditional inference.",
       )
     }
     return null
@@ -364,43 +464,39 @@ object CommonSenseEngine {
   }
 
   private fun tryEverydayCommonSense(lower: String, lang: ResponseLanguage): CommonSenseResult? {
-    // Only handle clear everyday situational questions (not code/math/theory essays)
     if (lower.contains("program") || lower.contains("code") || lower.contains("equation") || lower.contains("essay")) {
       return null
     }
+    val isHi = lang == ResponseLanguage.HINGLISH || lang == ResponseLanguage.HINDI_DEVANAGARI
     val reply: String? = when {
-      // Rain + umbrella
       (lower.contains("rain") || lower.contains("barish")) && lower.contains("umbrella") ->
-        if (lang == ResponseLanguage.HINGLISH) {
-          "**Haan**, agar baahar baarish ho rahi hai to **umbrella (chhata)** le jaana chahiye — isse aap bheegne se bache rahenge."
-        } else {
-          "**Yes**, taking an umbrella when it is raining will help keep you dry and protect you from getting wet."
-        }
-      // Electrical fire + water (crucial real-world safety!)
+        if (isHi) "**Haan**, agar baahar baarish ho rahi hai to **umbrella (chhata)** le jaana chahiye — isse aap bheegne se bache rahenge."
+        else "**Yes**, taking an umbrella when it is raining will help keep you dry and protect you from getting wet."
       (lower.contains("electrical fire") || (lower.contains("electric") && lower.contains("fire"))) && lower.contains("water") ->
-        "**No — never pour water on an electrical fire.** Water conducts electricity and can cause severe electric shock or spread the hazard. If it's safe, turn off the power source and use a **Class C / CO₂ / dry-chemical fire extinguisher**, or call emergency services."
-      // Grease / oil fire + water
+        if (isHi) "**Nahi — electrical fire par kabhi paani mat daaliye!** Paani electricity conduct karta hai jisse current lag sakta hai. Power switch off karein aur **CO₂ / Class C dry powder extinguisher** use karein."
+        else "**No — never pour water on an electrical fire.** Water conducts electricity and can cause severe electric shock or spread the hazard. If it's safe, turn off the power source and use a **Class C / CO₂ / dry-chemical fire extinguisher**, or call emergency services."
       (lower.contains("oil fire") || lower.contains("grease fire")) && lower.contains("water") ->
-        "**No — never pour water on a grease or oil fire.** Water causes burning oil to splash and flare up violently. Turn off the heat and smother it carefully with a metal lid, baking soda, or a fire extinguisher."
-      // Wet phone / laptop charging
+        if (isHi) "**Nahi — tel (oil/grease) ki aag par paani bilkul na daalein.** Isse aag aur tez bhadakti hai. Gas/heat band karein aur metal ke dhakkan se dhak dein."
+        else "**No — never pour water on a grease or oil fire.** Water causes burning oil to splash and flare up violently. Turn off the heat and smother it carefully with a metal lid, baking soda, or a fire extinguisher."
       (lower.contains("wet") || lower.contains("water")) && (lower.contains("phone") || lower.contains("laptop") || lower.contains("charger")) &&
         (lower.contains("charge") || lower.contains("plug")) ->
-        "**No — do not plug in or charge a wet phone or laptop.** Turn it off immediately, unplug it, gently wipe it dry, and let it air-dry completely before powering it on to avoid short circuits or electric shock."
-      // Dead battery / 0% phone without charging
+        if (isHi) "**Nahi — geele phone ya laptop ko charge par bilkul mat lagaiye.** Turant band karein, ponch kar poori tarah sookhne dein warna short-circuit ya shock lag sakta hai."
+        else "**No — do not plug in or charge a wet phone or laptop.** Turn it off immediately, unplug it, gently wipe it dry, and let it air-dry completely before powering it on to avoid short circuits or electric shock."
       (lower.contains("battery") || lower.contains("phone")) && (lower.contains("0%") || lower.contains("dead") || lower.contains("completely drained")) &&
         (lower.contains("work") || lower.contains("turn on") || lower.contains("use")) && !lower.contains("replace") ->
-        "No — a device with a completely drained (0%) battery cannot turn on or work normally until you **charge it** or connect it to a power source."
-      // Expired food
+        if (isHi) "Nahi — 0% dead battery wala device bina **charge kiye** ya power source ke on nahi ho sakta."
+        else "No — a device with a completely drained (0%) battery cannot turn on or work normally until you **charge it** or connect it to a power source."
       lower.contains("expired") && (lower.contains("milk") || lower.contains("food") || lower.contains("medicine")) &&
         (lower.contains("eat") || lower.contains("drink") || lower.contains("take") || lower.contains("safe")) ->
-        "It's **safer not to consume expired food, milk, or medicine** — especially dairy or medication, which can spoil or lose effectiveness and make you sick."
-      // Cold weather + jacket/coat
+        if (isHi) "**Expired khana, doodh, ya dawai lena safe nahi hota** — isse health problem ho sakti hai ya dawai ka asar khatam ho sakta hai."
+        else "It's **safer not to consume expired food, milk, or medicine** — especially dairy or medication, which can spoil or lose effectiveness and make you sick."
       (lower.contains("freezing") || lower.contains("very cold") || lower.contains("snowing")) &&
         (lower.contains("jacket") || lower.contains("coat") || lower.contains("sweater") || lower.contains("warm clothes")) ->
-        "**Yes**, wearing a jacket or warm layers in freezing/cold weather helps retain body heat and keeps you comfortable and safe."
-      // Dehydrated / thirsty
+        if (isHi) "**Haan**, thand me jacket ya garam kapde pehenne se body heat bachi rehti hai aur aap safe rehte hain."
+        else "**Yes**, wearing a jacket or warm layers in freezing/cold weather helps retain body heat and keeps you comfortable and safe."
       (lower.contains("thirsty") || lower.contains("dehydrated")) && lower.contains("what should i") ->
-        "Drink clean **water** (or an oral rehydration drink if heavily dehydrated), rest in a cool place, and avoid too much caffeine or sugary soda."
+        if (isHi) "Saaf **paani** (ya ORS/electrolyte) piyein aur thandi jagah aaram karein."
+        else "Drink clean **water** (or an oral rehydration drink if heavily dehydrated), rest in a cool place, and avoid too much caffeine or sugary soda."
       else -> null
     }
     return reply?.let {

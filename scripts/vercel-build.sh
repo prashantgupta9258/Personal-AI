@@ -31,8 +31,14 @@ done
 SIZE=$(wc -c < "${OUT_FILE}" | tr -d '[:space:]')
 echo "Assembled ${OUT_FILE} (${SIZE} bytes)"
 
-if [ "${SIZE}" -lt 50000000 ]; then
+if [ "${SIZE}" -lt 25000000 ]; then
   echo "ERROR: Assembled APK looks incomplete (${SIZE} bytes). Check Git binary/LFS settings for apk-parts/." >&2
+  exit 1
+fi
+
+MAGIC=$(dd if="${OUT_FILE}" bs=1 count=2 2>/dev/null || true)
+if [ "${MAGIC}" != "PK" ]; then
+  echo "ERROR: Assembled APK does not start with ZIP PK header." >&2
   exit 1
 fi
 
