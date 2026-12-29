@@ -1,0 +1,36 @@
+# Exclude Android source, Gradle caches, build outputs, and prebuilt local APK
+# so Vercel only processes web/, apk-parts/, scripts/vercel-build.sh, and vercel.json.
+.aistudio/
+.build-outputs/
+.cxx/
+.env
+.env.*
+.externalNativeBuild/
+.git/
+.gitattributes
+.github/
+.gitignore
+.gradle/
+.idea/
+.kotlin/
+.vercel/
+app/
+build/
+captures/
+dist/
+gradle/
+public/
+*.iml
+*.jks
+*.keystore
+*.keystore.base64
+README.md
+SECURITY.md
+build.gradle.kts
+firebase-applet-config.json
+gradle.properties
+gradlew
+local.properties
+metadata.json
+settings.gradle.kts
+web/downloads/*.apk
