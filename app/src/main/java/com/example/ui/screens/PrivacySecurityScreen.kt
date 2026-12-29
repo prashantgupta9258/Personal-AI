@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.data.connectivity.ConnectivityStatus
 import com.example.data.email.GmailAccountState
+import com.example.data.util.FormatUtils
 import com.example.domain.model.AppSettings
 import com.example.domain.model.StorageBreakdown
 import com.example.ui.components.ConfirmDeleteDialog
@@ -78,6 +79,7 @@ fun PrivacySecurityScreen(
   onClearAllHistory: () -> Unit,
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
+  sessionOnlineBytes: Long = 0L,
 ) {
   BackHandler { onBack() }
 
@@ -136,7 +138,7 @@ fun PrivacySecurityScreen(
               color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-              text = "Chats, memory, OCR text, documents, and AI model inference all run locally on your Android phone. Personal AI only uses the internet when you download an AI model or explicitly connect Gmail.",
+              text = "Chats, memory, OCR text, documents, and AI model inference run offline on your phone. Personal AI strictly blocks all background internet usage — network is used only while open for minimal quick facts (~1–5 KB when offline brain is unsure), model downloads, or Gmail.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -151,6 +153,17 @@ fun PrivacySecurityScreen(
           title = "Cloud AI chat uploads",
           value = "Disabled (local only)",
           valueColor = MaterialTheme.colorScheme.secondary,
+        )
+        SettingsInfoRow(
+          icon = Icons.Outlined.Shield,
+          title = "Background internet usage",
+          value = "Blocked (0 B)",
+          valueColor = MaterialTheme.colorScheme.secondary,
+        )
+        SettingsInfoRow(
+          icon = Icons.Outlined.Wifi,
+          title = "Foreground quick facts used",
+          value = FormatUtils.formatBytes(sessionOnlineBytes),
         )
         SettingsInfoRow(
           icon = Icons.Outlined.Wifi,
@@ -205,7 +218,7 @@ fun PrivacySecurityScreen(
         SettingsInfoRow(
           icon = Icons.Outlined.Wifi,
           title = "Internet access",
-          value = "Model downloads & Gmail only",
+          value = "Foreground only · 0 B background",
           showDivider = false,
         )
       }

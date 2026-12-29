@@ -209,7 +209,7 @@ class LiteRtLmEngine(
           fellBackToCpu = true
         }
 
-        val cpuThreads = optimalCpuThreadCount()
+        val cpuThreads = optimalCpuThreadCount(context)
         val cpuResult = runCatching {
           tryInitEngine(
             absolutePath = file.absolutePath,
@@ -577,6 +577,33 @@ class LiteRtLmEngine(
       val thinkStripper = StreamingThinkTagStripper()
       val loopGuard = RepetitionLoopGuard()
       var hitLoopStop = false
+      val pendingEmit = StringBuilder()
+      var pendingChunks = 0
+      var lastFlowEmitMs = startMs
+
+      suspend fun flushPendingEmit(force: Boolean = false) {
+        if (pendingEmit.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (!force && pendingChunks < 4 && now - lastFlowEmitMs < 36L &&
+          pendingEmit.indexOf('\n') < 0 && pendingEmit.indexOf("```") < 0
+        ) {
+          return
+        }
+        val chunkOut = pendingEmit.toString()
+        pendingEmit.setLength(0)
+        pendingChunks = 0
+        lastFlowEmitMs = now
+        val elapsedSec = ((now - startMs).coerceAtLeast(1L)) / 1000f
+        emit(
+          LocalInferenceEvent.Token(
+            chunk = chunkOut,
+            tokensSoFar = tokenCount,
+            tokensPerSecond = tokenCount / elapsedSec,
+            omittedHistoryCount = contextResult.omittedMessageCount,
+          )
+        )
+      }
+
       asyncFlow.collect { chunk ->
         if (stopRequested.get() || hitLoopStop) {
           cancelActiveConversationOnce(conv)
@@ -598,6 +625,7 @@ class LiteRtLmEngine(
               if (loopDecision is LoopCheckResult.StopAndTruncate) {
                 hitLoopStop = true
                 shouldCloseSession = true
+                pendingEmit.setLength(0)
                 val safeEnd = loopDecision.cleanLength.coerceIn(0, outputBuffer.length)
                 outputBuffer.setLength(safeEnd)
                 // Trim trailing whitespace/unclosed duplicate fence
@@ -617,18 +645,12 @@ class LiteRtLmEngine(
                 return@collect
               }
             }
-            val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(1L)) / 1000f
-            val tps = tokenCount / elapsedSec
-            emit(
-              LocalInferenceEvent.Token(
-                chunk = text,
-                tokensSoFar = tokenCount,
-                tokensPerSecond = tps,
-                omittedHistoryCount = contextResult.omittedMessageCount,
-              )
-            )
+            pendingEmit.append(text)
+            pendingChunks++
+            flushPendingEmit(force = tokenCount <= 4)
           }
           if (thinkStripper.hitEndMarker) {
+            flushPendingEmit(force = true)
             shouldCloseSession = true
             cancelActiveConversationOnce(conv)
             return@collect
@@ -642,23 +664,17 @@ class LiteRtLmEngine(
           val loopDecision = loopGuard.check(outputBuffer)
           if (loopDecision is LoopCheckResult.StopAndTruncate) {
             shouldCloseSession = true
+            pendingEmit.setLength(0)
             val safeEnd = loopDecision.cleanLength.coerceIn(0, outputBuffer.length)
             outputBuffer.setLength(safeEnd)
             while (outputBuffer.isNotEmpty() && outputBuffer[outputBuffer.length - 1].isWhitespace()) {
               outputBuffer.setLength(outputBuffer.length - 1)
             }
           } else {
-            val elapsedSec = ((System.currentTimeMillis() - startMs).coerceAtLeast(1L)) / 1000f
-            emit(
-              LocalInferenceEvent.Token(
-                chunk = tail,
-                tokensSoFar = tokenCount,
-                tokensPerSecond = tokenCount / elapsedSec,
-                omittedHistoryCount = contextResult.omittedMessageCount,
-              )
-            )
+            pendingEmit.append(tail)
           }
         }
+        flushPendingEmit(force = true)
       }
       if (stopRequested.get()) {
         shouldCloseSession = true
@@ -810,9 +826,16 @@ class LiteRtLmEngine(
       }
     }
 
-    internal fun optimalCpuThreadCount(): Int {
+    internal fun optimalCpuThreadCount(context: Context? = null): Int {
+      if (context != null) {
+        return DevicePerformanceTuner.inspect(context).recommendedCpuThreads
+      }
       val cores = Runtime.getRuntime().availableProcessors()
-      return if (cores >= 6) (cores - 2).coerceIn(2, 4) else cores.coerceIn(2, 4)
+      return when {
+        cores >= 8 -> 6
+        cores >= 6 -> 4
+        else -> cores.coerceIn(2, 4)
+      }
     }
   }
 }
@@ -971,19 +994,33 @@ internal class RepetitionLoopGuard {
 
   fun check(buffer: CharSequence): LoopCheckResult {
     if (buffer.length < 90) return LoopCheckResult.Ok
-    val text = buffer.toString()
-
-    // 1. Duplicate fenced code block detection (fast pre-check skips parsing when <2 fences exist)
-    val firstFence = text.indexOf("```")
-    if (firstFence >= 0 && text.indexOf("```", firstFence + 3) >= 0) {
-      checkDuplicateCodeBlock(text)?.let { return it }
+    val totalLen = buffer.length
+    val tailStart = (totalLen - 2400).coerceAtLeast(0)
+    val tailText = if (tailStart > 0) {
+      buffer.subSequence(tailStart, totalLen).toString()
+    } else {
+      buffer.toString()
     }
 
-    // 2. Repeated line / multi-line block detection
-    checkRepeatedLines(text)?.let { return it }
+    // 1. Duplicate fenced code block detection (fast pre-check skips full scan unless >= 2 fences)
+    val tailFenceIdx = tailText.indexOf("```")
+    if (tailFenceIdx >= 0) {
+      val fullText = if (tailStart == 0) tailText else buffer.toString()
+      val firstFence = fullText.indexOf("```")
+      if (firstFence >= 0 && fullText.indexOf("```", firstFence + 3) >= 0) {
+        checkDuplicateCodeBlock(fullText)?.let { return it }
+      }
+    }
+
+    // 2. Repeated line / multi-line block detection on bounded trailing window
+    checkRepeatedLines(tailText)?.let { res ->
+      return LoopCheckResult.StopAndTruncate(tailStart + res.cleanLength)
+    }
 
     // 3. Repeated trailing substring (phrase loop, e.g. ABAB with len >= 48)
-    checkTrailingSubstringLoop(text)?.let { return it }
+    checkTrailingSubstringLoop(tailText)?.let { res ->
+      return LoopCheckResult.StopAndTruncate(tailStart + res.cleanLength)
+    }
 
     return LoopCheckResult.Ok
   }

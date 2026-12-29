@@ -1,12 +1,19 @@
 package com.example.data.ai
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 data class OnlineFactResult(
   val sourceName: String,
@@ -16,20 +23,21 @@ data class OnlineFactResult(
 )
 
 /**
- * Ultra-lightweight, foreground-only online factual lookup using free, no-key
- * Wikipedia and DuckDuckGo Instant Answer JSON endpoints.
+ * Ultra-lightweight, foreground-only online factual & live-weather lookup using free,
+ * no-key Wikipedia, DuckDuckGo Instant Answer, and Open-Meteo JSON endpoints.
  *
- * Strict privacy & data guarantees:
- * - Never executes when `isAppInForeground` is false (zero background network traffic).
- * - Never polls, prefetches, or downloads images/HTML pages.
- * - Reads at most 48 KB per call with strict 4–7s timeouts.
- * - Keeps a tiny 30-entry / 30-minute in-memory LRU cache so repeated questions use 0 bytes.
+ * Strict privacy & data minimization guarantees:
+ * - Never executes when `isAppInForeground` is false (strictly 0 bytes background traffic).
+ * - Immediately aborts any in-flight OkHttp call when [cancelActiveRequests] is called on app stop.
+ * - Reads at most 24 KB compressed JSON per call with tight 2–3.5s timeouts.
+ * - Never loads images, ads, trackers, or HTML pages.
+ * - Keeps a 30-entry / 30-minute in-memory LRU cache so repeated questions use 0 bytes.
  */
 object OnlineKnowledgeFetcher {
 
   private const val USER_AGENT = "PersonalAI-Seetal-Android/1.0 (https://github.com/prashantgupta9258/Personal-AI)"
-  private const val MAX_RESPONSE_BYTES = 48 * 1024
-  private const val MAX_SNIPPET_CHARS = 900
+  private const val MAX_RESPONSE_BYTES = 24 * 1024
+  private const val MAX_SNIPPET_CHARS = 700
   private const val CACHE_MAX_ENTRIES = 30
   private const val CACHE_TTL_MS = 30L * 60L * 1000L
 
@@ -41,6 +49,13 @@ object OnlineKnowledgeFetcher {
       size > CACHE_MAX_ENTRIES
   }
 
+  private val foregroundAllowed = AtomicBoolean(true)
+  private val activeCalls = CopyOnWriteArraySet<Call>()
+  private val totalSessionBytes = AtomicLong(0L)
+
+  private val _sessionBytesUsed = MutableStateFlow(0L)
+  val sessionBytesUsed: StateFlow<Long> = _sessionBytesUsed.asStateFlow()
+
   private val client: OkHttpClient by lazy {
     OkHttpClient.Builder()
       .connectTimeout(2, TimeUnit.SECONDS)
@@ -49,6 +64,46 @@ object OnlineKnowledgeFetcher {
       .retryOnConnectionFailure(false)
       .build()
   }
+
+  fun setForegroundAllowed(allowed: Boolean) {
+    foregroundAllowed.set(allowed)
+    if (!allowed) {
+      cancelActiveRequests()
+    }
+  }
+
+  fun cancelActiveRequests() {
+    activeCalls.forEach { call ->
+      runCatching { call.cancel() }
+    }
+    activeCalls.clear()
+  }
+
+  internal fun recordBytesForTesting(bytes: Long) {
+    if (bytes > 0L) {
+      _sessionBytesUsed.value = totalSessionBytes.addAndGet(bytes)
+    }
+  }
+
+  internal fun resetSessionBytesForTesting() {
+    totalSessionBytes.set(0L)
+    _sessionBytesUsed.value = 0L
+  }
+
+  private val WEATHER_QUERY_REGEX = Regex(
+    """\b(weather|mausam|temperature|temp|forecast|humidity|rain|barish|baarish|mosam)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+
+  private val WEATHER_CITY_EXTRACT_REGEX = Regex(
+    """(?:weather|mausam|mosam|temperature|temp|forecast|barish|baarish|humidity)\s+(?:in|of|at|for|me|mein|ka|ki)\s+([a-zA-Z\u0900-\u097F][a-zA-Z\u0900-\u097F\s.-]{1,40})""",
+    RegexOption.IGNORE_CASE,
+  )
+
+  private val HINGLISH_CITY_BEFORE_WEATHER_REGEX = Regex(
+    """(?:aaj\s+|abhi\s+)?([a-zA-Z\u0900-\u097F][a-zA-Z\u0900-\u097F\s.-]{1,35}?)\s+(?:ka|ki|ke|me|mein)\s+(?:aaj\s+ka\s+)?(?:weather|mausam|mosam|temperature|temp)\b""",
+    RegexOption.IGNORE_CASE,
+  )
 
   private val FILLER_PREFIX_REGEX = Regex(
     """^(please\s+|plz\s+|can\s+you\s+|could\s+you\s+|tell\s+me\s+(about\s+)?|do\s+you\s+know\s+|what\s+is\s+(a\s+|an\s+|the\s+)?|what\s+are\s+(the\s+)?|who\s+is\s+(the\s+)?|who\s+was\s+(the\s+)?|where\s+is\s+(the\s+)?|when\s+(was|did|is)\s+(the\s+)?|why\s+(is|are|do|does|did)\s+(the\s+)?|how\s+(is|are|do|does|did|to)\s+(the\s+)?|define\s+|explain\s+|meaning\s+of\s+|about\s+)""",
@@ -85,16 +140,50 @@ object OnlineKnowledgeFetcher {
     "से संबंधित हो सकता है",
   )
 
+  private val ONLINE_TYPO_MAP = mapOf(
+    "syllbus" to "syllabus",
+    "sylabus" to "syllabus",
+    "syallbus" to "syllabus",
+    "sylbus" to "syllabus",
+    "slybus" to "syllabus",
+    "btaoo" to "batao",
+    "bataoo" to "batao",
+    "btao" to "batao",
+  )
+
   internal fun cleanSearchQuery(rawPrompt: String): String {
     var q = rawPrompt.trim()
       .replace(Regex("[?!।]+$"), "")
       .replace(Regex("\\s+"), " ")
       .trim()
+    q = Regex("""\b([A-Za-z]{3,16})\b""").replace(q) { m ->
+      ONLINE_TYPO_MAP[m.value.lowercase()] ?: m.value
+    }
     repeat(2) {
       q = q.replace(FILLER_PREFIX_REGEX, "").trim()
       q = q.replace(HINGLISH_SUFFIX_REGEX, "").trim()
     }
+    q = q
+      .replace(Regex("""\bup\s+board\b""", RegexOption.IGNORE_CASE), "Uttar Pradesh Board")
+      .replace(Regex("""\bmp\s+board\b""", RegexOption.IGNORE_CASE), "Madhya Pradesh Board")
+      .replace(Regex("""\bbihar\s+board\b""", RegexOption.IGNORE_CASE), "Bihar Board")
+      .replace(Regex("""\bupmsp\b""", RegexOption.IGNORE_CASE), "Board of High School and Intermediate Education Uttar Pradesh")
+      .replace(Regex("""\brbse\b""", RegexOption.IGNORE_CASE), "Board of Secondary Education Rajasthan")
+      .replace(Regex("""\bhbse\b""", RegexOption.IGNORE_CASE), "Board of School Education Haryana")
     return q.take(120).trim()
+  }
+
+  internal fun extractWeatherCity(rawPrompt: String): String? {
+    if (!WEATHER_QUERY_REGEX.containsMatchIn(rawPrompt)) return null
+    val rawCandidate = WEATHER_CITY_EXTRACT_REGEX.find(rawPrompt)?.groupValues?.getOrNull(1)
+      ?: HINGLISH_CITY_BEFORE_WEATHER_REGEX.find(rawPrompt)?.groupValues?.getOrNull(1)
+      ?: return null
+
+    val cleaned = rawCandidate
+      .replace(Regex("""\b(today|now|right\s+now|tomorrow|aaj|kal|abhi|kaisa|kaisi|hai|h|he|please|plz)\b""", RegexOption.IGNORE_CASE), " ")
+      .replace(Regex("""\s+"""), " ")
+      .trim(' ', ',', '.', '?', '!')
+    return cleaned.takeIf { it.length >= 2 }
   }
 
   internal fun extractKeywords(text: String): List<String> {
@@ -115,12 +204,10 @@ object OnlineKnowledgeFetcher {
     val lowerSnippet = snippet.trim().lowercase()
     if (lowerTitle.isBlank() || lowerSnippet.isBlank()) return false
 
-    // Reject disambiguation pages
     if (DISAMBIG_PHRASES.any { lowerSnippet.contains(it) || lowerTitle.contains("($it)") }) {
       return false
     }
 
-    // Reject unrequested "List of ..." index pages
     val userAskedForList = rawPrompt.lowercase().contains("list") || query.lowercase().contains("list")
     if (!userAskedForList && lowerTitle.startsWith("list of ")) {
       return false
@@ -136,18 +223,15 @@ object OnlineKnowledgeFetcher {
     val snippetLeadTokens = TOKEN_REGEX.findAll(snippetLead).map { it.value }.toSet()
     val allCombinedTokens = TOKEN_REGEX.findAll(combined).map { it.value }.toSet()
 
-    // Direct phrase match in title is always strongly relevant
     if (cleanLowerQuery.length >= 3 && (lowerTitle == cleanLowerQuery || lowerTitle.contains(cleanLowerQuery))) {
       return true
     }
 
     fun tokenMatches(kw: String, pool: Set<String>, rawText: String): Boolean {
       if (kw in pool) return true
-      // Prefix stem match for longer words (e.g. "planet" vs "planets", "india" vs "indian")
       if (kw.length >= 4 && pool.any { it.startsWith(kw.take(minOf(kw.length, 5))) || (it.length >= 4 && kw.startsWith(it.take(minOf(it.length, 5)))) }) {
         return true
       }
-      // Devanagari / non-ASCII substring match
       if (kw.any { it.code > 127 } && rawText.contains(kw)) return true
       return false
     }
@@ -170,11 +254,14 @@ object OnlineKnowledgeFetcher {
     isOnline: Boolean,
     preferHindi: Boolean = false,
   ): OnlineFactResult? {
-    if (!isAppInForeground || !isOnline) return null
-    val query = cleanSearchQuery(rawPrompt)
+    if (!isAppInForeground || !foregroundAllowed.get() || !isOnline) return null
+
+    // Dedicated ultra-tiny Open-Meteo path for weather/temperature questions (< 1 KB total JSON)
+    val weatherCity = extractWeatherCity(rawPrompt)
+    val query = weatherCity ?: cleanSearchQuery(rawPrompt)
     if (query.length < 2 || extractKeywords(query).isEmpty()) return null
 
-    val cacheKey = "${if (preferHindi) "hi" else "en"}:${query.lowercase()}"
+    val cacheKey = "${if (weatherCity != null) "wx" else if (preferHindi) "hi" else "en"}:${query.lowercase()}"
     val now = System.currentTimeMillis()
     synchronized(cacheLock) {
       val cached = cache[cacheKey]
@@ -184,25 +271,104 @@ object OnlineKnowledgeFetcher {
     }
 
     val result = withContext(Dispatchers.IO) {
-      // Single compact JSON request (~2–4 KB) via MediaWiki generator=search (top 3 checked for relevance)
-      val lang = if (preferHindi) "hi" else "en"
-      fetchFromWikipedia(query, lang, rawPrompt)
-        ?: if (preferHindi) fetchFromWikipedia(query, "en", rawPrompt) else null
-        ?: fetchFromDuckDuckGo(query, rawPrompt)
+      if (!foregroundAllowed.get()) return@withContext null
+      if (weatherCity != null) {
+        fetchCompactWeather(weatherCity)
+      } else {
+        val lang = if (preferHindi) "hi" else "en"
+        fetchFromWikipedia(query, lang, rawPrompt)
+          ?: (if (preferHindi) fetchFromWikipedia(query, "en", rawPrompt) else null)
+          ?: fetchFromDuckDuckGo(query, rawPrompt)
+      }
     }
 
-    synchronized(cacheLock) {
-      cache[cacheKey] = CachedEntry(result = result, storedAtMs = now)
+    if (foregroundAllowed.get() && result != null) {
+      synchronized(cacheLock) {
+        cache[cacheKey] = CachedEntry(result = result, storedAtMs = now)
+      }
     }
     return result
+  }
+
+  private fun fetchCompactWeather(cityQuery: String): OnlineFactResult? {
+    return runCatching {
+      val encoded = URLEncoder.encode(cityQuery, "UTF-8")
+      val geoUrl = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&language=en&format=json"
+      val geoJson = executeBoundedGet(geoUrl) ?: return null
+      val place = parseOpenMeteoGeocode(geoJson) ?: return null
+      val (lat, lon, displayName) = place
+
+      val wxUrl = "https://api.open-meteo.com/v1/forecast" +
+        "?latitude=$lat&longitude=$lon" +
+        "&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code" +
+        "&timezone=auto"
+      val wxJson = executeBoundedGet(wxUrl) ?: return null
+      parseOpenMeteoWeather(wxJson, displayName)
+    }.getOrNull()
+  }
+
+  internal fun parseOpenMeteoGeocode(jsonText: String): Triple<Double, Double, String>? {
+    val root = JSONObject(jsonText)
+    val results = root.optJSONArray("results") ?: return null
+    if (results.length() == 0) return null
+    val first = results.optJSONObject(0) ?: return null
+    val name = first.optString("name").trim()
+    if (name.isBlank() || !first.has("latitude") || !first.has("longitude")) return null
+    val lat = first.optDouble("latitude")
+    val lon = first.optDouble("longitude")
+    val admin = first.optString("admin1").trim()
+    val country = first.optString("country").trim()
+    val display = listOf(name, admin, country).filter { it.isNotBlank() }.distinct().joinToString(", ")
+    return Triple(lat, lon, display)
+  }
+
+  internal fun parseOpenMeteoWeather(jsonText: String, locationLabel: String): OnlineFactResult? {
+    val root = JSONObject(jsonText)
+    val current = root.optJSONObject("current") ?: return null
+    if (!current.has("temperature_2m")) return null
+    val tempC = current.optDouble("temperature_2m")
+    val feelsLike = current.optDouble("apparent_temperature", tempC)
+    val humidity = current.optInt("relative_humidity_2m", -1)
+    val windKmh = current.optDouble("wind_speed_10m", -1.0)
+    val code = current.optInt("weather_code", -1)
+    val condition = wmoCodeDescription(code)
+
+    val summary = buildString {
+      append("Current weather in $locationLabel: ${"%.1f".format(tempC)}°C ($condition)")
+      append(", feels like ${"%.1f".format(feelsLike)}°C")
+      if (humidity >= 0) append(", humidity $humidity%")
+      if (windKmh >= 0.0) append(", wind ${"%.1f".format(windKmh)} km/h")
+      append(".")
+    }
+    return OnlineFactResult(
+      sourceName = "Open-Meteo Live Weather",
+      title = "Weather — $locationLabel",
+      snippet = summary,
+      url = "https://open-meteo.com/",
+    )
+  }
+
+  private fun wmoCodeDescription(code: Int): String = when (code) {
+    0 -> "Clear sky"
+    1, 2 -> "Partly cloudy"
+    3 -> "Overcast"
+    45, 48 -> "Foggy"
+    51, 53, 55 -> "Light drizzle"
+    61, 63, 65 -> "Rain"
+    66, 67 -> "Freezing rain"
+    71, 73, 75, 77 -> "Snow"
+    80, 81, 82 -> "Rain showers"
+    85, 86 -> "Snow showers"
+    95, 96, 99 -> "Thunderstorm"
+    else -> "Live reading"
   }
 
   private fun fetchFromWikipedia(query: String, lang: String, rawPrompt: String): OnlineFactResult? {
     return runCatching {
       val encoded = URLEncoder.encode(query, "UTF-8")
       val url = "https://$lang.wikipedia.org/w/api.php" +
-        "?action=query&generator=search&gsrsearch=$encoded&gsrlimit=3" +
-        "&prop=extracts&exintro=1&explaintext=1&exsentences=3" +
+        "?action=query&generator=search&gsrsearch=$encoded&gsrlimit=2" +
+        "&prop=extracts&exintro=1&explaintext=1&exchars=650" +
         "&format=json&formatversion=2"
       val jsonText = executeBoundedGet(url) ?: return null
       parseWikipediaExtract(jsonText, lang, query = query, rawPrompt = rawPrompt)
@@ -287,6 +453,7 @@ object OnlineKnowledgeFetcher {
   }
 
   private fun executeBoundedGet(url: String): String? {
+    if (!foregroundAllowed.get()) return null
     val request = Request.Builder()
       .url(url)
       .header("User-Agent", USER_AGENT)
@@ -294,21 +461,30 @@ object OnlineKnowledgeFetcher {
       .get()
       .build()
 
-    client.newCall(request).execute().use { response ->
-      if (!response.isSuccessful) return null
-      val body = response.body ?: return null
-      val stream = body.byteStream()
-      val buffer = ByteArray(4096)
-      val out = java.io.ByteArrayOutputStream()
-      var total = 0
-      while (total < MAX_RESPONSE_BYTES) {
-        val toRead = minOf(buffer.size, MAX_RESPONSE_BYTES - total)
-        val read = stream.read(buffer, 0, toRead)
-        if (read <= 0) break
-        out.write(buffer, 0, read)
-        total += read
+    val call = client.newCall(request)
+    activeCalls.add(call)
+    try {
+      call.execute().use { response ->
+        if (!response.isSuccessful || !foregroundAllowed.get()) return null
+        val body = response.body ?: return null
+        val stream = body.byteStream()
+        val buffer = ByteArray(4096)
+        val out = java.io.ByteArrayOutputStream()
+        var total = 0
+        while (total < MAX_RESPONSE_BYTES && foregroundAllowed.get()) {
+          val toRead = minOf(buffer.size, MAX_RESPONSE_BYTES - total)
+          val read = stream.read(buffer, 0, toRead)
+          if (read <= 0) break
+          out.write(buffer, 0, read)
+          total += read
+        }
+        if (total > 0) {
+          _sessionBytesUsed.value = totalSessionBytes.addAndGet(total.toLong())
+        }
+        return if (foregroundAllowed.get()) out.toString(Charsets.UTF_8.name()) else null
       }
-      return out.toString(Charsets.UTF_8.name())
+    } finally {
+      activeCalls.remove(call)
     }
   }
 

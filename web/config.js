@@ -3,11 +3,11 @@
  */
 window.PERSONAL_AI_CONFIG = {
   appName: "Personal AI",
-  version: "1.5.1",
+  version: "1.5.4",
   apkFileName: "personal-ai.apk",
   apkSizeLabel: "~60 MB APK (arm64-v8a + armeabi-v7a) · +2.3 GB Gemma 4 E2B Instruct",
   expectedMinBytes: 55 * 1024 * 1024,
-  apkSha256: "b2a3a74aa7c117da9adf0067fb2f314bde627ba35f77ad8416df1c79e9f70ecc",
+  apkSha256: "0e36b933d52d0ed6138fa9c3dae91c647dd99bbd84d2117e49bc91c19fde4420",
   defaultModel: "Gemma 4 E2B Instruct (~2.3 GB, Vision + Text, auto-download on install)",
   optionalModel: "Gemma 4 E4B Instruct (~3.25 GB, Vision + Text, optional switchable model)",
   supportedDevices: "Android Phones & Tablets (64-bit & 32-bit ARM)",
@@ -17,6 +17,6 @@ window.PERSONAL_AI_CONFIG = {
   githubRepo: "prashantgupta9258/Personal-AI",
   // Direct APK hosted inside web/downloads/personal-ai.apk (assembled from apk-parts/)
   // so downloads work immediately on Vercel & GitHub Pages even if the GitHub repo is private.
-  customApkDownloadUrl: "./downloads/personal-ai.apk?v=1.5.1",
+  customApkDownloadUrl: "./downloads/personal-ai.apk?v=1.5.4",
   releaseApkUrl: "https://github.com/prashantgupta9258/Personal-AI/releases/latest/download/personal-ai.apk",
 };

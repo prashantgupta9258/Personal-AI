@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.ai.DeviceSpeedProfile
 import com.example.data.ai.LocalEngineRegistry
 import com.example.data.connectivity.ConnectivityStatus
 import com.example.data.util.FormatUtils
@@ -100,6 +101,7 @@ fun SettingsScreen(
   modifier: Modifier = Modifier,
   onSwitchModel: (AiModelDescriptor) -> Unit = {},
   downloadStates: Map<String, ModelDownloadInfo> = emptyMap(),
+  deviceSpeedProfile: DeviceSpeedProfile? = null,
 ) {
   var showThemeDialog by remember { mutableStateOf(false) }
   var showLanguageDialog by remember { mutableStateOf(false) }
@@ -194,6 +196,13 @@ fun SettingsScreen(
             "No runs yet"
           },
         )
+        if (deviceSpeedProfile != null) {
+          SettingsInfoRow(
+            icon = Icons.Outlined.Tune,
+            title = "Hardware tuning",
+            value = deviceSpeedProfile.summaryLabel,
+          )
+        }
         Column(
           modifier = Modifier
             .fillMaxWidth()
@@ -420,7 +429,7 @@ fun SettingsScreen(
         SettingsInfoRow(
           icon = Icons.Outlined.Info,
           title = "Personal AI",
-          value = "v1.5.1 (Gemma 4)",
+          value = "v1.5.4 (Gemma 4)",
         )
         SettingsInfoRow(
           icon = Icons.Outlined.Storage,

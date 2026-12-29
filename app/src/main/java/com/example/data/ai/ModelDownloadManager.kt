@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -43,6 +44,11 @@ class ModelDownloadManager(
     .build()
 
   private val activeJobs = mutableMapOf<String, Job>()
+  private val activeCalls = mutableMapOf<String, Call>()
+  private val backgroundPausedModelIds = mutableSetOf<String>()
+
+  @Volatile
+  private var foregroundAllowed: Boolean = true
 
   private val _states = MutableStateFlow<Map<String, ModelDownloadInfo>>(emptyMap())
   val states: StateFlow<Map<String, ModelDownloadInfo>> = _states.asStateFlow()
@@ -238,11 +244,64 @@ class ModelDownloadManager(
       installed
     }
 
+  @Synchronized
+  fun setForegroundAllowed(allowed: Boolean) {
+    foregroundAllowed = allowed
+    if (!allowed) {
+      pauseAllForBackground()
+    }
+  }
+
+  @Synchronized
+  fun pauseAllForBackground(): List<String> {
+    val activeIds = (activeJobs.keys + activeCalls.keys).distinct()
+    activeIds.forEach { modelId ->
+      backgroundPausedModelIds.add(modelId)
+      activeCalls.remove(modelId)?.let { runCatching { it.cancel() } }
+      activeJobs.remove(modelId)?.cancel()
+      val model = catalog.firstOrNull { it.id == modelId }
+      if (model != null) {
+        val part = partialFile(model)
+        val downloaded = if (part.exists()) part.length() else 0L
+        updateState(modelId) {
+          ModelDownloadInfo(
+            state = if (downloaded > 0L) ModelInstallStatus.PAUSED else ModelInstallStatus.NOT_DOWNLOADED,
+            downloadedBytes = downloaded,
+            totalBytes = model.expectedSizeBytes,
+          )
+        }
+      }
+    }
+    return activeIds
+  }
+
+  @Synchronized
+  fun consumeBackgroundPausedModels(): List<AiModelDescriptor> {
+    if (backgroundPausedModelIds.isEmpty()) return emptyList()
+    val ids = backgroundPausedModelIds.toList()
+    backgroundPausedModelIds.clear()
+    return ids.mapNotNull { id -> catalog.firstOrNull { it.id == id } }
+  }
+
   fun startOrResumeDownload(
     model: AiModelDescriptor,
     availableStorageBytes: Long,
     onResult: (Result<String>) -> Unit = {},
   ) {
+    if (!foregroundAllowed) {
+      val part = partialFile(model)
+      val downloaded = if (part.exists()) part.length() else 0L
+      updateState(model.id) {
+        ModelDownloadInfo(
+          state = if (downloaded > 0L) ModelInstallStatus.PAUSED else ModelInstallStatus.NOT_DOWNLOADED,
+          downloadedBytes = downloaded,
+          totalBytes = model.expectedSizeBytes,
+        )
+      }
+      synchronized(this) { backgroundPausedModelIds.add(model.id) }
+      onResult(Result.failure(IllegalStateException("Paused: background internet usage is disabled.")))
+      return
+    }
     if (activeJobs[model.id]?.isActive == true) return
 
     val partFile = partialFile(model)
@@ -264,7 +323,8 @@ class ModelDownloadManager(
       val maxAutoRetries = 3
       var lastError: Throwable? = null
       try {
-        while (attempt <= maxAutoRetries && isActive) {
+        while (attempt <= maxAutoRetries && isActive && foregroundAllowed) {
+          var currentCall: Call? = null
           try {
             val resumeOffset = if (partFile.exists()) partFile.length() else 0L
             val requestBuilder = Request.Builder().url(model.downloadUrl)
@@ -280,7 +340,10 @@ class ModelDownloadManager(
               )
             }
 
-            client.newCall(requestBuilder.build()).execute().use { response ->
+            val call = client.newCall(requestBuilder.build())
+            currentCall = call
+            synchronized(this@ModelDownloadManager) { activeCalls[model.id] = call }
+            call.execute().use { response ->
               if (!response.isSuccessful) {
                 val isTransientHttp = response.code in setOf(408, 429, 500, 502, 503, 504)
                 if (response.code == 416 && partFile.exists() && attempt < maxAutoRetries) {
@@ -326,7 +389,7 @@ class ModelDownloadManager(
                   var lastEmitTime = System.currentTimeMillis()
                   var bytesSinceEmit = 0L
 
-                  while (isActive) {
+                  while (isActive && foregroundAllowed) {
                     val read = input.read(buffer)
                     if (read == -1) break
                     output.write(buffer, 0, read)
@@ -353,7 +416,7 @@ class ModelDownloadManager(
                 }
               }
 
-              if (!isActive) {
+              if (!isActive || !foregroundAllowed) {
                 updateState(model.id) {
                   ModelDownloadInfo(
                     state = ModelInstallStatus.PAUSED,
@@ -415,12 +478,18 @@ class ModelDownloadManager(
             throw e
           } catch (e: IOException) {
             lastError = e
-            if (!isActive) throw CancellationException("Cancelled")
+            if (!isActive || !foregroundAllowed) throw CancellationException("Paused or cancelled")
             attempt++
             if (attempt <= maxAutoRetries) {
               delay(1500L * attempt)
             } else {
               throw e
+            }
+          } finally {
+            synchronized(this@ModelDownloadManager) {
+              if (activeCalls[model.id] === currentCall) {
+                activeCalls.remove(model.id)
+              }
             }
           }
         }
@@ -456,7 +525,10 @@ class ModelDownloadManager(
     activeJobs[model.id] = job
   }
 
+  @Synchronized
   fun pauseDownload(modelId: String) {
+    backgroundPausedModelIds.remove(modelId)
+    activeCalls.remove(modelId)?.let { runCatching { it.cancel() } }
     activeJobs.remove(modelId)?.cancel()
     val model = catalog.firstOrNull { it.id == modelId } ?: return
     val part = partialFile(model)
@@ -471,7 +543,10 @@ class ModelDownloadManager(
     }
   }
 
+  @Synchronized
   fun deleteModel(modelId: String) {
+    backgroundPausedModelIds.remove(modelId)
+    activeCalls.remove(modelId)?.let { runCatching { it.cancel() } }
     activeJobs.remove(modelId)?.cancel()
     val model = catalog.firstOrNull { it.id == modelId } ?: return
     modelFile(model).delete()
@@ -507,6 +582,8 @@ class ModelDownloadManager(
   }
 
   fun close() {
+    activeCalls.values.forEach { runCatching { it.cancel() } }
+    activeCalls.clear()
     activeJobs.values.forEach { it.cancel() }
     activeJobs.clear()
     scope.cancel()

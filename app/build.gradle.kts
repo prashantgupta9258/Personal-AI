@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.personalai.vktqzm"
     minSdk = 24
     targetSdk = 37
-    versionCode = 8
-    versionName = "1.5.1"
+    versionCode = 11
+    versionName = "1.5.4"
 
     if (providers.gradleProperty("mobileAbiOnly").orNull == "true") {
       ndk {

@@ -30,7 +30,12 @@ object ContextResolver {
   private val WORD_REGEX = Regex("""[\p{L}\p{N}_+#]+""")
   private val DEVANAGARI_REGEX = Regex("""[\u0900-\u097F]""")
   private val HINGLISH_HINT_REGEX = Regex(
-    """\b(kya|hai|hain|kaise|batao|btao|samjhao|iske|iska|iski|fayda|fayde|nuksan|nahi|nhi|mera|meri|mere|karo|matlab|kaun|acha|achha|kyu|kyun)\b""",
+    """\b(kya|hai|hain|kaise|batao|btao|btaoo|bataoo|btana|samjhao|iske|iska|iski|fayda|fayde|nuksan|nahi|nhi|mera|meri|mere|karo|matlab|kaun|acha|achha|kyu|kyun|sirf|bas|purani|pichli|pehle|kis|kiska|kiski)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+
+  private val PAST_CHAT_RECALL_REGEX = Regex(
+    """\b(purani\s+chat|purai\s+chat|pichli\s+chat|pichle\s+chat|pehle\s+wali\s+chat|previous\s+chat|earlier\s+chat|old\s+chat|last\s+chat|chat\s+history|maine\s+pehle\s+kya|earlier\s+in\s+(?:this\s+|the\s+)?chat|what\s+did\s+i\s+ask\s+(?:earlier|before))\b""",
     RegexOption.IGNORE_CASE,
   )
 
@@ -60,6 +65,10 @@ object ContextResolver {
     "iske fayde", "iske nuksan", "fayda", "nuksan", "kya fayda",
     "iska matlab", "uska formula", "kaun sa best", "kaun sa acha",
     "ek example", "example do", "example dikhao", "aur ek", "phir se",
+    "question type", "questions type", "exam pattern", "paper pattern", "marking scheme",
+    "model paper", "sample paper", "important topics", "important questions",
+    "purani chat", "purai chat", "pichli chat", "previous chat", "earlier chat",
+    "maine jo", "jo maine", "jo pucha", "jo bataya", "upar jo", "pehle jo",
   )
 
   private val SHORT_FOLLOW_UP_WORDS = setOf(
@@ -68,13 +77,16 @@ object ContextResolver {
     "aur", "kyu", "kyun", "kaise", "samjhao", "hindi", "hinglish", "english",
     "code", "syntax", "uses", "pros", "cons", "please", "plz", "pls", "simply",
     "simple", "briefly", "short", "detail", "details", "it", "this", "that",
-    "one", "me", "give", "show", "in", "batao", "dikhao", "karo", "do", "ek",
+    "one", "me", "give", "show", "in", "batao", "btao", "btaoo", "bataoo", "dikhao", "karo", "do", "ek",
     "advantages", "disadvantages", "benefits", "drawbacks", "limitations",
     "fayda", "fayde", "nuksan", "its", "their", "them", "about", "what",
+    "only", "sirf", "bas", "type", "types", "question", "questions", "pattern",
+    "syllabus", "syllbus", "chapter", "chapters", "topic", "topics", "notes", "summary",
+    "mcq", "marks", "weightage", "format", "answer", "answers",
   )
 
   private val LEADING_CONTINUATION_REGEX = Regex(
-    """^(and|also|then|but|so|now|or|what about|how about|in|with|using)\b""",
+    """^(and|also|then|but|so|now|or|what about|how about|in|with|using|only|sirf|bas)\b""",
     RegexOption.IGNORE_CASE,
   )
 
@@ -83,6 +95,14 @@ object ContextResolver {
     RegexOption.IGNORE_CASE,
   )
 
+  private val SELF_CONTAINED_DEFINITION_REGEX = Regex(
+    """^(what\s+(?:is|are)|who\s+(?:is|was|are)|define|explain\s+(?:the\s+)?(?:concept|theory|law|process)\s+of|write\s+(?:a\s+)?(?:program|code|letter|essay))\b""",
+    RegexOption.IGNORE_CASE,
+  )
+
+  fun isPastChatRecall(query: String): Boolean =
+    PAST_CHAT_RECALL_REGEX.containsMatchIn(query.trim())
+
   fun isFollowUp(normalizedQuestion: String, history: List<ChatMessage>): Boolean {
     val hasPriorAssistant = history.any { it.role == MessageRole.ASSISTANT && it.content.isNotBlank() }
     if (!hasPriorAssistant) return false
@@ -90,14 +110,37 @@ object ContextResolver {
     val clean = normalizedQuestion.trim()
     val lower = clean.lowercase(Locale.ROOT)
     if (clean.isEmpty() || STANDALONE_NEW_TOPIC_REGEX.containsMatchIn(lower)) return false
+    if (isPastChatRecall(clean)) return true
 
     val words = WORD_REGEX.findAll(lower).map { it.value }.toList()
-    if (words.isNotEmpty() && words.size <= 3 && words.all { it in SHORT_FOLLOW_UP_WORDS }) return true
+    if (words.isNotEmpty() && words.size <= 4 && words.all { it in SHORT_FOLLOW_UP_WORDS }) return true
     if (FOLLOW_UP_PHRASES.any { lower.contains(it) }) return true
     if (words.size <= 6 && LEADING_CONTINUATION_REGEX.containsMatchIn(lower)) return true
 
+    // Short modifier / aspect-only query in an ongoing chat (e.g. "question type btaoo only", "chapter 3 notes")
+    if (
+      words.size in 1..5 &&
+      !SELF_CONTAINED_DEFINITION_REGEX.containsMatchIn(lower) &&
+      words.any { it in setOf("only", "sirf", "bas", "type", "types", "pattern", "syllabus", "chapter", "chapters", "topic", "topics", "notes", "marks", "weightage", "batao", "btao", "btaoo") }
+    ) {
+      return true
+    }
+
+    // Keyword overlap with the recent user/assistant turns in this chat
+    if (words.size <= 7 && !SELF_CONTAINED_DEFINITION_REGEX.containsMatchIn(lower)) {
+      val contentWords = words.filter { it.length >= 4 && it !in SHORT_FOLLOW_UP_WORDS }.toSet()
+      if (contentWords.isNotEmpty()) {
+        val recentText = history.takeLast(6)
+          .joinToString(" ") { it.content }
+          .lowercase(Locale.ROOT)
+        if (contentWords.any { recentText.contains(it) }) {
+          return true
+        }
+      }
+    }
+
     // Pronoun-anchored short question ("Where is it used?", "When was that?")
-    if (words.size <= 7 && Regex("""\b(it|its|that|this|they|them|their|there)\b""").containsMatchIn(lower)) {
+    if (words.size <= 7 && Regex("""\b(it|its|that|this|they|them|their|there|iska|iski|iske|uska|uski|uske)\b""").containsMatchIn(lower)) {
       return true
     }
     return false
@@ -119,14 +162,22 @@ object ContextResolver {
     val nonTopicNoise = setOf(
       "hi", "hii", "hello", "hey", "namaste", "why", "ok", "okay", "hmm",
       "mere ko answer do", "answer do", "jawab do", "to hal chal", "hal chal", "kya hal hai",
+      "abe tu pagal hai", "tu pagal hai", "pagal hai",
     )
+    fun isSubstantiveTurn(content: String, minWords: Int): Boolean {
+      val clean = content.trim().lowercase(Locale.ROOT).trimEnd('?', '.', '!')
+      val tokens = WORD_REGEX.findAll(clean).map { it.value }.toList()
+      if (tokens.size < minWords) return false
+      if (clean in nonTopicNoise || isPastChatRecall(clean)) return false
+      if (FOLLOW_UP_PHRASES.any { clean == it }) return false
+      if (tokens.all { it in SHORT_FOLLOW_UP_WORDS }) return false
+      return true
+    }
+
     val anchorUser = priorUsers.asReversed().firstOrNull { msg ->
-      val clean = msg.content.trim().lowercase(Locale.ROOT).trimEnd('?', '.', '!')
-      val w = WORD_REGEX.findAll(clean).count()
-      w >= 4 && clean !in nonTopicNoise && !FOLLOW_UP_PHRASES.any { clean == it }
-    } ?: priorUsers.lastOrNull { msg ->
-      val clean = msg.content.trim().lowercase(Locale.ROOT).trimEnd('?', '.', '!')
-      clean !in nonTopicNoise
+      isSubstantiveTurn(msg.content, minWords = 2)
+    } ?: priorUsers.asReversed().firstOrNull { msg ->
+      isSubstantiveTurn(msg.content, minWords = 1)
     }
 
     val prevText = anchorUser?.content?.trim().orEmpty()
@@ -148,11 +199,11 @@ object ContextResolver {
     }
     val cue = when {
       activeTopic.isNotBlank() && prevText.isNotBlank() ->
-        "Resolved topic from earlier turn: \"$activeTopic\" (previous question: \"${prevText.take(140)}\"). Answer ONLY what the user asks now without repeating the full previous explanation."
+        "Resolved topic from earlier turn in this chat: \"$activeTopic\" (previous question: \"${prevText.take(140)}\"). Use earlier messages in this chat and answer ONLY what the user asks now without repeating the full previous explanation."
       prevText.isNotBlank() ->
-        "Context from previous question: \"${prevText.take(160)}\". Answer ONLY what the user asks now without repeating the full previous explanation."
+        "Context from previous question in this chat: \"${prevText.take(160)}\". Use earlier messages in this chat and answer ONLY what the user asks now."
       else ->
-        "Answer ONLY what the user asks now using the earlier chat context without repeating earlier explanations."
+        "Use the earlier messages in this chat to understand the ongoing topic and answer what the user asks now."
     }
 
     return ResolvedFollowUp(

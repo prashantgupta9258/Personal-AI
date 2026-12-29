@@ -272,6 +272,7 @@ fun ChatMessageItem(
             MarkdownText(
               content = message.content,
               textColor = MaterialTheme.colorScheme.onSurface,
+              isStreaming = message.status == MessageStatus.PENDING,
             )
             if (message.status == MessageStatus.STOPPED) {
               Text(

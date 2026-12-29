@@ -48,7 +48,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           APP_VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)
-          APP_VERSION="${APP_VERSION:-1.5.1}"
+          APP_VERSION="${APP_VERSION:-1.5.4}"
           APK_BYTES=$(wc -c < dist/personal-ai.apk | tr -d '[:space:]')
           APK_SHA=$(awk '{print $1}' dist/personal-ai.apk.sha256 | head -n 1)
 
@@ -71,12 +71,13 @@ jobs:
           - **Size:** \`${APK_BYTES}\` bytes (\`~60 MB\`)
           - **SHA-256:** \`${APK_SHA}\`
 
-          ### Highlights (v1.5.1 · Seetal)
-          - **Automatic Post-Install Default Model Download:** Automatically starts downloading default \`Gemma 4 E2B Instruct\` (~2.3 GB) after install whenever internet & storage are available, with live Home + Status Pill progress and automatic HTTP Range retries
-          - **6 GB RAM & Native Stability Crash Fixes:** Safe CPU mode on 6 GB RAM phones (avoids OpenCL GPU OOM), on-demand Vision backend loading, RAM pre-checks, fixed \`onTrimMemory(TRIM_MEMORY_UI_HIDDEN)\` eviction, offloaded startup I/O, and thread-safe C++ conversation cancellation/cleanup
-          - **10X Faster Inference & Persistent Prompts:** Throttled loop guard, pre-compiled code highlighter with large-snippet fast path, sparse SQLite checkpoints, and persistent \`prompt\` / code blocks & active chats across restarts
-          - **Long Coding Engine & E4B Switcher:** 4096-token context (safely clamped on 6 GB devices), multi-pass continuation, and instant switching to \`Gemma 4 E4B Instruct\` (~3.25 GB) in Settings and AI Models
-          - **Compact Reliable APK Packaging:** Legacy JNI lib packaging + removed unused dependencies (\`~60 MB\` v2-signed APK)
+          ### Highlights (v1.5.4 · Seetal)
+          - **Smarter Earlier-Chat Context & Board Understanding:** Keeps ongoing Hinglish & general conversation history intact, surfaces omitted earlier turns in long chats, supports cross-chat recall (*"purani chat se answer do"*), expands Indian education boards (`UP Board` / `UPMSP`), fixes common typos (`syllbus`, `btaoo`), and falls back online if the model asks redundant clarifications
+          - **Uninterrupted Scrolling During AI Streaming:** Anchors chat auto-follow to the true bottom, immediately yields to user touch/drag gestures so you can freely scroll up and down while AI answers stream, and skips heavy regex syntax passes on long live code blocks until completion
+          - **Smart Offline-First + Minimal Online Fallback:** Answers offline first using local reasoning, exact math/science solvers & \`Gemma 4\`; automatically falls back online (capped at 24 KB Wikipedia/DuckDuckGo + <1 KB Open-Meteo weather JSON) ONLY in the foreground when online and the offline model lacks a verified answer
+          - **Strictly Zero Background Internet Usage:** Immediately cancels active HTTP calls and pauses active/auto model downloads on \`onStop()\`, guaranteeing 0 B background mobile data, and resumes seamlessly on \`onStart()\`
+          - **Max Per-Device Token & Answer Speed:** \`DevicePerformanceTuner\` inspects big.LITTLE CPU cluster frequencies & RAM for optimal thread/sampler tuning, batches streaming tokens, parallelizes doc/memory retrieval, and preserves 6 GB RAM crash guards
+          - **Compact Reliable APK Packaging:** Legacy JNI lib packaging (\`~60 MB\` v2-signed, 16KB aligned APK)
           EOF
 
           if gh release view "${TAG}" >/dev/null 2>&1; then

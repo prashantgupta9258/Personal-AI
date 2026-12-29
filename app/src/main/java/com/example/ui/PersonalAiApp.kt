@@ -159,6 +159,8 @@ fun PersonalAiApp(viewModel: PersonalAiViewModel) {
   val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
   val modelCompatibilities by viewModel.modelCompatibilities.collectAsStateWithLifecycle()
   val deviceCapabilities by viewModel.deviceCapabilities.collectAsStateWithLifecycle()
+  val deviceSpeedProfile by viewModel.deviceSpeedProfile.collectAsStateWithLifecycle()
+  val sessionOnlineBytes by viewModel.sessionOnlineBytes.collectAsStateWithLifecycle()
   val modelsStorageBytes by viewModel.modelsStorageBytes.collectAsStateWithLifecycle()
   val storageStats by viewModel.storageStats.collectAsStateWithLifecycle()
   val storageBreakdown by viewModel.storageBreakdown.collectAsStateWithLifecycle()
@@ -789,6 +791,7 @@ fun PersonalAiApp(viewModel: PersonalAiViewModel) {
                 onClearAllHistory = viewModel::clearAllHistory,
                 onSwitchModel = viewModel::switchActiveModel,
                 downloadStates = downloadStates,
+                deviceSpeedProfile = deviceSpeedProfile,
               )
 
               AppRoute.STORAGE -> StorageManagementScreen(
@@ -829,6 +832,7 @@ fun PersonalAiApp(viewModel: PersonalAiViewModel) {
                 onDeleteAllModels = viewModel::deleteAllDownloadedModels,
                 onClearAllHistory = viewModel::clearAllHistory,
                 onBack = { viewModel.navigateTo(AppRoute.SETTINGS) },
+                sessionOnlineBytes = sessionOnlineBytes,
               )
             }
           }

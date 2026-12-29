@@ -25,8 +25,16 @@ object ConversationContextManager {
   private const val MIN_PROMPT_BUDGET = 256
 
   private val FACT_SIGNAL_REGEX = Regex(
-    """\b(my name is|i am|i'm|mera naam|meri age|mera target|main|we have|use|given|assume|language|in c|in python|in java|in kotlin|budget|deadline|target|prefer|always|never|remember|don't forget|yaad rakhna|hamesha|kabhi nahi)\b|=|\.(?:pdf|docx|xlsx|pptx|csv|txt)\b|\b\d+(?:\.\d+)?\s*(?:gb|mb|kg|g|km|m|cm|ms|sec|min|hr|hrs|hours|days|rs|inr|usd|%)\b""",
+    """\b(my name is|i am|i'm|mera naam|meri age|mera target|main|we have|use|given|assume|language|in c|in python|in java|in kotlin|budget|deadline|target|prefer|always|never|remember|don't forget|yaad rakhna|hamesha|kabhi nahi|up board|upmsp|cbse|icse|mp board|bihar board|rbse|class\s*\d+|10th|12th|syllabus|exam|subject|chapter|pattern|neet|jee|upsc|b\.?tech|bca|mca)\b|=|\.(?:pdf|docx|xlsx|pptx|csv|txt)\b|\b\d+(?:\.\d+)?\s*(?:gb|mb|kg|g|km|m|cm|ms|sec|min|hr|hrs|hours|days|rs|inr|usd|%)\b""",
     RegexOption.IGNORE_CASE,
+  )
+
+  private val RETRIEVAL_STOP_WORDS = setOf(
+    "the", "and", "for", "that", "this", "with", "from", "what", "when", "where", "which",
+    "who", "why", "how", "are", "was", "were", "have", "has", "had", "can", "could", "will",
+    "would", "should", "tell", "give", "show", "about", "please", "only", "more", "explain",
+    "kya", "hai", "hain", "kaise", "batao", "btao", "btaoo", "samjhao", "sirf", "bas",
+    "mera", "meri", "mere", "tum", "aap", "chat", "purani", "pichli", "pehle", "earlier", "previous",
   )
 
   fun estimateTokens(text: String): Int {
@@ -82,17 +90,26 @@ object ConversationContextManager {
     val omitted = (priorMessages.size - kept.size).coerceAtLeast(0)
     val droppedMessages = if (omitted > 0) priorMessages.take(omitted) else emptyList()
     val rollingFacts = if (droppedMessages.isNotEmpty()) extractRollingFacts(droppedMessages) else ""
+    val relevantOmitted = if (droppedMessages.isNotEmpty()) {
+      retrieveRelevantOmittedTurns(droppedMessages, latestUserPrompt)
+    } else {
+      ""
+    }
     val rollingTokens = if (rollingFacts.isNotBlank()) estimateTokens(rollingFacts) + 8 else 0
-    val requiresReplay = (kept.isNotEmpty() && omitted > 0) || rollingFacts.isNotBlank()
+    val omittedRecallTokens = if (relevantOmitted.isNotBlank()) estimateTokens(relevantOmitted) + 8 else 0
+    val requiresReplay = (kept.isNotEmpty() && omitted > 0) || rollingFacts.isNotBlank() || relevantOmitted.isNotBlank()
 
     // Do NOT end with "Assistant:" because LiteRT-LM already wraps sendMessageAsync()
     // inside the model's native user/assistant chat template.
-    val formatted = if (kept.isEmpty() && rollingFacts.isBlank()) {
+    val formatted = if (kept.isEmpty() && rollingFacts.isBlank() && relevantOmitted.isBlank()) {
       latestUserPrompt
     } else {
       buildString {
         if (rollingFacts.isNotBlank()) {
           append("Earlier key facts from this chat: $rollingFacts\n\n")
+        }
+        if (relevantOmitted.isNotBlank()) {
+          append("Relevant earlier messages from this chat:\n$relevantOmitted\n\n")
         }
         if (kept.isNotEmpty()) {
           append("Earlier messages in this chat:\n")
@@ -115,7 +132,7 @@ object ConversationContextManager {
       formattedPrompt = formatted,
       includedMessages = kept,
       omittedMessageCount = omitted,
-      estimatedPromptTokens = usedTokens + rollingTokens,
+      estimatedPromptTokens = usedTokens + rollingTokens + omittedRecallTokens,
       requiresReplay = requiresReplay,
       rollingFactsSummary = rollingFacts,
     )
@@ -123,7 +140,7 @@ object ConversationContextManager {
 
   /**
    * Extracts compact, deterministic user-stated facts/constraints from dropped older turns
-   * (names, numeric assignments, preferences, target language) without calling an extra LLM pass.
+   * (names, numeric assignments, preferences, target language, board/class/exam) without calling an extra LLM pass.
    */
   internal fun extractRollingFacts(dropped: List<ChatMessage>): String {
     val facts = LinkedHashSet<String>()
@@ -134,6 +151,61 @@ object ConversationContextManager {
       }
     }
     return facts.take(4).joinToString(" | ").take(320)
+  }
+
+  /**
+   * Retrieves up to 2 compact earlier turns from trimmed history that match the current query's keywords
+   * (or earliest substantive turns when user explicitly asks about earlier/purani chat).
+   */
+  internal fun retrieveRelevantOmittedTurns(dropped: List<ChatMessage>, query: String): String {
+    if (dropped.isEmpty()) return ""
+    val queryKeywords = Regex("""[\p{L}\p{N}_+#]{3,}""")
+      .findAll(query.lowercase())
+      .map { it.value }
+      .filterNot { it in RETRIEVAL_STOP_WORDS }
+      .distinct()
+      .toList()
+
+    val isExplicitRecall = com.example.data.reasoning.ContextResolver.isPastChatRecall(query)
+    if (queryKeywords.isEmpty() && !isExplicitRecall) return ""
+
+    val pickedIndices = if (queryKeywords.isNotEmpty()) {
+      dropped.mapIndexed { idx, msg ->
+        val lower = msg.content.lowercase()
+        val score = queryKeywords.count { kw -> lower.contains(kw) }
+        idx to score
+      }
+        .filter { it.second > 0 }
+        .sortedByDescending { it.second }
+        .map { it.first }
+        .distinct()
+        .take(2)
+    } else {
+      // Explicit recall with generic wording: pick the first substantive turn pair
+      val firstUserIdx = dropped.indexOfFirst { it.role == MessageRole.USER && it.content.length >= 4 }
+      if (firstUserIdx >= 0) listOf(firstUserIdx) else emptyList()
+    }
+
+    if (pickedIndices.isEmpty()) return ""
+
+    val lines = mutableListOf<String>()
+    val addedIndices = mutableSetOf<Int>()
+    for (idx in pickedIndices) {
+      if (addedIndices.add(idx)) {
+        val m = dropped[idx]
+        val role = if (m.role == MessageRole.USER) "User" else "Assistant"
+        lines.add("$role: ${m.content.replace(Regex("\\s+"), " ").trim().take(150)}")
+      }
+      // Include immediate assistant reply paired with a matched user turn for complete context
+      if (dropped[idx].role == MessageRole.USER && idx + 1 < dropped.size && dropped[idx + 1].role == MessageRole.ASSISTANT) {
+        if (addedIndices.add(idx + 1)) {
+          val reply = dropped[idx + 1]
+          lines.add("Assistant: ${reply.content.replace(Regex("\\s+"), " ").trim().take(170)}")
+        }
+      }
+      if (lines.joinToString("\n").length >= 360) break
+    }
+    return lines.joinToString("\n").take(380)
   }
 
   /**

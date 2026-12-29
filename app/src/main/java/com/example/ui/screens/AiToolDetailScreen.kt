@@ -504,6 +504,7 @@ fun AiToolDetailScreen(
               content = outputText,
               textColor = MaterialTheme.colorScheme.onSurface,
               modifier = Modifier.fillMaxWidth(),
+              isStreaming = isGenerating,
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
 

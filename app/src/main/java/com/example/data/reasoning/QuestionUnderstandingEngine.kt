@@ -222,10 +222,29 @@ object QuestionUnderstandingEngine {
     "simultanous" to "simultaneous",
     "trignometry" to "trigonometry",
     "pythagoras" to "pythagorean",
+    "syllbus" to "syllabus",
+    "sylabus" to "syllabus",
+    "syallbus" to "syllabus",
+    "sylbus" to "syllabus",
+    "slybus" to "syllabus",
+    "btaoo" to "batao",
+    "bataoo" to "batao",
+    "btao" to "batao",
+    "btana" to "batao",
+    "btaiye" to "bataiye",
+    "queston" to "question",
+    "qustion" to "question",
+    "qstn" to "question",
+    "pattrn" to "pattern",
+    "patter" to "pattern",
+    "pettern" to "pattern",
+    "smjhao" to "samjhao",
+    "smjha" to "samjhao",
+    "purai" to "purani",
   )
 
   private val HINGLISH_MARKERS = setOf(
-    "likho", "likh", "likhna", "batao", "bata", "bataiye", "samjhao", "kaise",
+    "likho", "likh", "likhna", "batao", "bata", "btao", "btaoo", "bataoo", "bataiye", "samjhao", "kaise",
     "kaisa", "kaisi", "kya", "kyu", "kyun", "hai", "hain", "nahi", "nhi",
     "mujhe", "mera", "meri", "mere", "mereko", "isko", "iske", "karna", "karo",
     "chahiye", "aaj", "kal", "parso", "banao", "banaye", "matlab", "liye",
@@ -233,6 +252,7 @@ object QuestionUnderstandingEngine {
     "ka", "ki", "ke", "mein", "tum", "tumhara", "aap", "aapka", "apna",
     "naam", "kaun", "kitna", "kitni", "hota", "hoti", "karta", "karti",
     "baje", "din", "kab", "kaha", "kahan", "nikalo", "nikalne", "bada", "chhota",
+    "sirf", "bas", "purani", "pichli", "pichle", "pehle", "kis", "kiska", "kiski",
   )
 
   private val FOLLOW_UP_PHRASES = listOf(
@@ -246,12 +266,14 @@ object QuestionUnderstandingEngine {
     "now in english", "in short", "short me", "isko", "iske", "isse", "usse",
     "uska", "uski", "is wale", "upar", "pichla", "dobara", "aur batao",
     "aur chhota", "aur bada", "short kar", "change kar", "hindi me", "hinglish me",
-    "english me",
+    "english me", "question type", "exam pattern", "paper pattern", "marking scheme",
+    "purani chat", "pichli chat", "previous chat", "earlier chat", "last chat",
   )
 
   private val SHORT_FOLLOW_UP_WORDS = setOf(
     "more", "continue", "next", "why", "how", "example", "examples", "aur",
     "kyu", "kyun", "kaise", "explain", "samjhao", "elaborate", "verify",
+    "only", "sirf", "pattern", "syllabus", "type", "types", "batao", "btao", "btaoo",
   )
 
   private val QUANTITY_REGEX = Regex(

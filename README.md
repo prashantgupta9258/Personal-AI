@@ -1,16 +1,18 @@
 # Personal AI (Android Phone & Tablet + GitHub + Vercel)
 
-**Personal AI (Seetal v1.5.1)** is a native Kotlin + Jetpack Compose Android assistant for **phones and tablets** powered by **`Gemma 4 E2B Instruct`** as the default auto-download on-device model (**Vision + Text**, **`LiteRT-LM 0.21.0`**) with **`Gemma 4 E4B Instruct`** as a user-switchable higher-accuracy upgrade. It features **automatic post-install default model download with live progress & Range retry**, **6 GB RAM crash protection** (Safe CPU mode, on-demand Vision loading, RAM pre-checks, fixed `TRIM_MEMORY_UI_HIDDEN` handling, offloaded startup I/O, and thread-safe C++ conversation lifecycle), **10X faster streaming**, **persistent prompt & code blocks and active chats across restarts**, **multi-pass long & hard coding solutions**, **hybrid offline RAG**, **PDF/DOCX/XLSX/PPTX/TXT/CSV** parsing, layout-aware offline OCR, and **7-day auto-delete storage optimization**.
+**Personal AI (Seetal v1.5.4)** is a native Kotlin + Jetpack Compose Android assistant for **phones and tablets** powered by **`Gemma 4 E2B Instruct`** as the default auto-download on-device model (**Vision + Text**, **`LiteRT-LM 0.21.0`**) with **`Gemma 4 E4B Instruct`** as a user-switchable higher-accuracy upgrade. It features **context-aware earlier chat learning & Hinglish/board understanding**, **smooth uninterrupted up/down scrolling while answers stream**, **offline-first smart answers with minimal-data foreground online fallback** (Wikipedia/DuckDuckGo capped at 24 KB + Open-Meteo weather `< 1 KB` JSON only when offline model needs facts or live data), **strictly zero background internet usage** (all network calls and downloads pause/cancel on `onStop()`), **per-device hardware speed tuning** (`DevicePerformanceTuner` + coalesced token streaming + parallel retrieval), **6 GB RAM crash protection**, **persistent prompt & code blocks and active chats across restarts**, **multi-pass long & hard coding solutions**, **hybrid offline RAG**, **PDF/DOCX/XLSX/PPTX/TXT/CSV** parsing, layout-aware offline OCR, and **7-day auto-delete storage optimization**.
 
-## Latest APK Build (`v1.5.1`, `versionCode 8`)
+## Latest APK Build (`v1.5.4`, `versionCode 11`)
 
 - **Direct APK Download (GitHub Releases):** [`personal-ai.apk` (Latest)](https://github.com/prashantgupta9258/Personal-AI/releases/latest/download/personal-ai.apk) · [All Releases](https://github.com/prashantgupta9258/Personal-AI/releases)
 - **GitHub Pages Download Portal:** [`prashantgupta9258.github.io/Personal-AI/`](https://prashantgupta9258.github.io/Personal-AI/)
-- **Size:** `~60 MB` (`62,490,211` bytes, pure untouched Gradle AGP build for `arm64-v8a` + `armeabi-v7a`, legacy JNI packaging enabled, 16KB aligned + v2 signed)
+- **Size:** `~60 MB` (`62,537,267` bytes, pure untouched Gradle AGP build for `arm64-v8a` + `armeabi-v7a`, legacy JNI packaging enabled, 16KB aligned + v2 signed)
 - **Chunks:** `apk-parts/personal-ai.apk.part00` .. `part06` (7 chunks, `< 9.5 MB` each, protected by `.gitattributes` binary rules)
-- **SHA-256:** `b2a3a74aa7c117da9adf0067fb2f314bde627ba35f77ad8416df1c79e9f70ecc`
-- **Runtime:** `LiteRT-LM 0.21.0` (supports Gemma 4 `.litertlm` format `1.9.0` externalized `TFLiteWeights` with automatic cache cleanup, Safe CPU fallback on 6 GB RAM phones, and on-demand Vision backend loading)
-- **Auto-Download & Stability Upgrade (v1.5.1):** Backup-excluded install state (`personal_ai_install_state`), connectivity-reactive starter download + 3x HTTP Range backoff retry, live Home card + status pill progress, and full 6 GB RAM / native OOM crash guards
+- **SHA-256:** `0e36b933d52d0ed6138fa9c3dae91c647dd99bbd84d2117e49bc91c19fde4420`
+- **Runtime:** `LiteRT-LM 0.21.0` (hardware-tuned big.LITTLE CPU threads + Safe CPU fallback on 6 GB RAM phones + on-demand Vision loading)
+- **Earlier-Chat & Hinglish Smarts (v1.5.4):** Retains ongoing chat context, recalls omitted long-chat turns & past saved chats (*"purani chat"*), expands `UP Board` / `UPMSP` abbreviations, fixes Hinglish typos (`syllbus`, `btaoo`), and falls back online when needed
+- **Free Streaming Scroll (v1.5.3):** Auto-follow anchors to the true conversation bottom and yields immediately on user touch/drag so you can scroll up and down freely while the AI streams long answers
+- **Smart Offline + Zero Background Data (v1.5.2):** Zero background traffic (`0 B`), minimal foreground-only factual fallback, coalesced streaming token emissions, parallel DB/memory/fact retrieval, and live hardware & data usage diagnostics in Settings / Privacy & Security
 - **Default AI Model:** `Gemma 4 E2B Instruct` (`~2.3 GB` / `2.48 GB` decimal, Vision + Text, Apache 2.0, ungated)
 - **Switchable AI Model:** `Gemma 4 E4B Instruct` (`~3.25 GB` / `3.49 GB` decimal, Vision + Text, Apache 2.0, ungated)
 
@@ -31,8 +33,8 @@
 2. Open your repo **Settings → Actions → General → Workflow permissions** and select **Read and write permissions**.
 3. Every push to `main` automatically updates the **`latest` GitHub Release** (`https://github.com/prashantgupta9258/Personal-AI/releases/latest/download/personal-ai.apk`), and pushing a `v*` tag creates a versioned release:
    ```bash
-   git tag v1.5.1
-   git push origin v1.5.1
+   git tag v1.5.4
+   git push origin v1.5.4
    ```
 4. **GitHub Pages Portal:** Go to **Settings → Pages → Build and deployment → Source** and select **GitHub Actions** (not "Deploy from a branch") so `https://prashantgupta9258.github.io/Personal-AI/` updates automatically on every push.
 

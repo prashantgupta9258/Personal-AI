@@ -3,10 +3,13 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,8 +30,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -37,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.model.Attachment
 import com.example.domain.model.ChatMessage
+import com.example.domain.model.MessageRole
 import com.example.domain.model.MessageStatus
 import kotlinx.coroutines.launch
 
@@ -62,12 +70,17 @@ fun ChatWindow(
   val listState = rememberLazyListState()
   val scope = rememberCoroutineScope()
 
+  // Tracks whether auto-follow should keep the latest streaming tokens visible.
+  // Immediately disabled whenever the user drags or scrolls manually so they can
+  // scroll freely up and down even while the AI is actively answering.
+  var autoFollowStreaming by remember { mutableStateOf(true) }
+  var programmaticScrollCount by remember { mutableIntStateOf(0) }
+
+  val bottomAnchorIndex = (if (hasOlderMessages) 1 else 0) + messages.size
+
   val showScrollToBottom by remember {
     derivedStateOf {
-      val layoutInfo = listState.layoutInfo
-      val total = layoutInfo.totalItemsCount
-      val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-      total > 0 && lastVisible < total - 1
+      messages.isNotEmpty() && listState.canScrollForward
     }
   }
 
@@ -75,26 +88,69 @@ fun ChatWindow(
   val lastMessageId = lastMessage?.id
   val lastMessageLength = lastMessage?.content?.length ?: 0
 
-  val isNearBottom by remember {
-    derivedStateOf {
-      val layoutInfo = listState.layoutInfo
-      val total = layoutInfo.totalItemsCount
-      val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-      total == 0 || lastVisible >= total - 2
+  LaunchedEffect(listState) {
+    listState.interactionSource.interactions.collect { interaction ->
+      if (interaction is DragInteraction.Start) {
+        autoFollowStreaming = false
+      }
     }
   }
 
-  val lastItemIndex = if (hasOlderMessages) messages.size else messages.lastIndex
+  LaunchedEffect(listState) {
+    snapshotFlow {
+      Triple(
+        listState.isScrollInProgress,
+        listState.canScrollForward,
+        programmaticScrollCount > 0,
+      )
+    }.collect { (scrolling, canScrollDown, isProgrammatic) ->
+      if (scrolling && !isProgrammatic) {
+        autoFollowStreaming = false
+      } else if (!scrolling && !isProgrammatic) {
+        autoFollowStreaming = !canScrollDown
+      }
+    }
+  }
+
+  suspend fun scrollToBottomSmoothly() {
+    if (messages.isEmpty()) return
+    programmaticScrollCount++
+    try {
+      listState.animateScrollToItem(bottomAnchorIndex)
+    } finally {
+      programmaticScrollCount = (programmaticScrollCount - 1).coerceAtLeast(0)
+    }
+  }
+
+  suspend fun scrollToBottomImmediate() {
+    if (messages.isEmpty()) return
+    programmaticScrollCount++
+    try {
+      listState.scrollToItem(bottomAnchorIndex)
+    } finally {
+      programmaticScrollCount = (programmaticScrollCount - 1).coerceAtLeast(0)
+    }
+  }
 
   LaunchedEffect(lastMessageId) {
     if (messages.isNotEmpty()) {
-      listState.animateScrollToItem(lastItemIndex)
+      if (lastMessage?.role == MessageRole.USER) {
+        autoFollowStreaming = true
+        scrollToBottomSmoothly()
+      } else if (autoFollowStreaming && !listState.isScrollInProgress) {
+        scrollToBottomSmoothly()
+      }
     }
   }
 
   LaunchedEffect(lastMessageLength) {
-    if (messages.isNotEmpty() && isNearBottom && lastMessage?.status == MessageStatus.PENDING) {
-      listState.scrollToItem(lastItemIndex)
+    if (
+      messages.isNotEmpty() &&
+      lastMessage?.status == MessageStatus.PENDING &&
+      autoFollowStreaming &&
+      !listState.isScrollInProgress
+    ) {
+      scrollToBottomImmediate()
     }
   }
 
@@ -151,6 +207,9 @@ fun ChatWindow(
             onOpenDocumentDetail = onOpenDocumentDetail,
           )
         }
+        item(key = "chat_bottom_anchor") {
+          Spacer(modifier = Modifier.height(1.dp))
+        }
       }
     }
 
@@ -166,7 +225,8 @@ fun ChatWindow(
         onClick = {
           scope.launch {
             if (messages.isNotEmpty()) {
-              listState.animateScrollToItem(lastItemIndex)
+              autoFollowStreaming = true
+              scrollToBottomSmoothly()
             }
           }
         },

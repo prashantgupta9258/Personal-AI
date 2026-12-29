@@ -68,6 +68,46 @@ object AnswerVerificationEngine {
   )
   private val FINAL_X_REGEX = Regex("""\bx\s*=\s*(-?\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
   private val NUMBER_REGEX = Regex("""-?\d+(?:\.\d+)?""")
+  private val HINGLISH_UNCERTAINTY_REGEX = Regex(
+    """\b(mujhe\s+(?:is\s+sawal\s+ka\s+)?(?:sahi\s+)?(?:jawab|answer|jankari)\s+nahi\s+pata|pata\s+nahi|confirm\s+nahi|internet\s+ki\s+zaroorat)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val FALSE_CLARIFICATION_REGEX = Regex(
+    """\b(please\s+tell\s+me\s+which|please\s+specify\s+which|which\s+board\s+you\s+are\s+referring|please\s+provide\s+the\s+question|once\s+you\s+specify|could\s+you\s+(?:please\s+)?(?:clarify|specify)\s+which|kindly\s+specify\s+which)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+
+  fun needsOnlineFallback(
+    analysis: QuestionAnalysis,
+    report: VerificationReport,
+    rawModelOutput: String,
+  ): Boolean {
+    if (report.confidence == AnswerConfidence.INSUFFICIENT_QUESTION) return false
+    if (report.isVerified) return false
+    if (analysis.subject == QuestionSubject.PROGRAMMING ||
+      analysis.intent == QuestionIntent.CODE_TASK ||
+      analysis.intent == QuestionIntent.WRITING_OR_LETTER ||
+      analysis.intent == QuestionIntent.CONVERSATION
+    ) {
+      return false
+    }
+    if (rawModelOutput.isBlank() || report.confidence == AnswerConfidence.LOW_CONFIDENCE) return true
+    if (SELF_UNCERTAINTY_REGEX.containsMatchIn(rawModelOutput) || HINGLISH_UNCERTAINTY_REGEX.containsMatchIn(rawModelOutput)) {
+      return true
+    }
+    if (FALSE_CLARIFICATION_REGEX.containsMatchIn(rawModelOutput) &&
+      com.example.data.ai.OnlineKnowledgeFetcher.extractKeywords(analysis.normalizedQuestion).size >= 2
+    ) {
+      return true
+    }
+    return report.issuesDetected.any { issue ->
+      issue.contains("could not be independently verified", ignoreCase = true) ||
+        issue.contains("may not directly address", ignoreCase = true) ||
+        issue.contains("redundant clarification", ignoreCase = true) ||
+        issue.contains("repetition loop", ignoreCase = true) ||
+        issue.contains("Model returned no answer", ignoreCase = true)
+    }
+  }
 
   fun verifyAndRefine(
     analysis: QuestionAnalysis,
@@ -247,8 +287,15 @@ object AnswerVerificationEngine {
       }
     }
 
-    // 9. Self-acknowledged uncertainty from the model
+    // 9. Self-acknowledged uncertainty or redundant clarification from the model
     val modelAdmitsUncertainty = SELF_UNCERTAINTY_REGEX.containsMatchIn(output)
+    val falseClarification = !usedOnlineContext && !hasDocContext &&
+      FALSE_CLARIFICATION_REGEX.containsMatchIn(output) &&
+      com.example.data.ai.OnlineKnowledgeFetcher.extractKeywords(combinedTopicText).size >= 2
+    if (falseClarification) {
+      issues.add("Model gave a redundant clarification instead of answering directly.")
+      partialCaution = true
+    }
     if (modelAdmitsUncertainty && !mathVerified) {
       partialCaution = true
     }

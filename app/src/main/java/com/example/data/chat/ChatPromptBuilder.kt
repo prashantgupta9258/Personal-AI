@@ -93,17 +93,17 @@ object ChatPromptBuilder {
   )
 
   private val HINGLISH_KEYWORDS = setOf(
-    "likho", "likh", "likhna", "batao", "bata", "samjhao", "kaise", "kaisa",
-    "kaisi", "kya", "kyu", "kyun", "hai", "hain", "nahi", "nhi", "mujhe",
-    "mera", "meri", "mere", "mereko", "isko", "iske", "karna", "karo",
-    "chahiye", "aaj", "kal", "parso", "banao", "banaye", "matlab", "liye",
-    "wala", "wali", "bhai", "yaar", "thoda", "hindi", "hinglish", "ek",
-    "ka", "ki", "ke", "me", "mein", "par", "pe", "se", "ko", "ho", "raha",
-    "rahi", "rahe", "tum", "tumhara", "aap", "aapka", "apna", "naam", "kaun",
-    "kitna", "kitni", "hota", "hoti", "karta", "karti", "baje", "din", "kab",
-    "kaha", "kahan", "haal", "theek", "thik", "accha", "acha", "shukriya",
-    "dhanyawad", "bada", "chhota", "chota", "zyada", "jyada", "sikhau",
-    "sikhao", "sikha", "bare", "baare", "kar", "sakti", "sakte",
+    "likho", "likh", "likhna", "batao", "bata", "btao", "btaoo", "bataoo", "bataiye",
+    "samjhao", "kaise", "kaisa", "kaisi", "kya", "kyu", "kyun", "hai", "hain", "nahi",
+    "nhi", "mujhe", "mera", "meri", "mere", "mereko", "isko", "iske", "karna", "karo",
+    "chahiye", "aaj", "kal", "parso", "banao", "banaye", "matlab", "liye", "wala", "wali",
+    "bhai", "yaar", "thoda", "hindi", "hinglish", "ek", "ka", "ki", "ke", "me", "mein",
+    "par", "pe", "se", "ko", "ho", "raha", "rahi", "rahe", "tum", "tumhara", "aap",
+    "aapka", "apna", "naam", "kaun", "kitna", "kitni", "hota", "hoti", "karta", "karti",
+    "baje", "din", "kab", "kaha", "kahan", "haal", "theek", "thik", "accha", "acha",
+    "shukriya", "dhanyawad", "bada", "chhota", "chota", "zyada", "jyada", "sikhau",
+    "sikhao", "sikha", "bare", "baare", "kar", "sakti", "sakte", "sirf", "bas",
+    "purani", "purai", "pichli", "pichle", "pehle", "kis", "kiska", "kiski",
   )
 
   private val FOLLOW_UP_PHRASES = listOf(
@@ -116,6 +116,8 @@ object ChatPromptBuilder {
     "isko", "iske", "isse", "usse", "uska", "uski", "is wale", "upar", "pichla",
     "dobara", "aur batao", "aur chhota", "aur bada", "short kar", "change kar",
     "detail me", "hindi me", "hinglish me", "english me", "short me", "easy me",
+    "question type", "questions type", "exam pattern", "paper pattern", "marking scheme",
+    "purani chat", "purai chat", "pichli chat", "previous chat", "earlier chat",
   )
 
   private val SHORT_CONTINUATION_WORDS = setOf(
@@ -272,6 +274,16 @@ object ChatPromptBuilder {
     RegexOption.IGNORE_CASE,
   )
 
+  private val LIVE_OR_CURRENT_REGEX = Regex(
+    """\b(weather|mausam|mosam|temperature|forecast|humidity|rain|barish|baarish|live\s+score|cricket\s+score|match\s+score|ipl|stock\s+price|share\s+price|gold\s+rate|silver\s+rate|petrol\s+price|diesel\s+price|bitcoin\s+price|dollar\s+rate|exchange\s+rate|breaking\s+news|today'?s?\s+news|aaj\s+ki\s+news|latest\s+news|aaj\s+ki\s+taza\s+khabar|who\s+won\s+(?:yesterday|last\s+night)|current\s+(?:prime\s+minister|president|chief\s+minister|ceo|governor|captain)|present\s+(?:prime\s+minister|president|chief\s+minister)|202[5-9])\b""",
+    RegexOption.IGNORE_CASE,
+  )
+
+  private val PERSONAL_CONVO_SKIP_REGEX = Regex(
+    """\b(mera|meri|mere|mujhe|mereko|my\s+|i\s+am|i'm|i\s+have|i\s+feel|bored|sad|angry|tired|miss\s+you|love\s+you|joke|jokes|shayari|riddle|paheli)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+
   fun classifyTask(prompt: String): ChatTaskKind {
     val trimmed = prompt.trim()
     if (trimmed.isEmpty()) return ChatTaskKind.GENERAL
@@ -385,6 +397,40 @@ object ChatPromptBuilder {
   }
 
   /**
+   * Returns true ONLY for live/real-time/current-officeholder queries that an offline
+   * static model cannot possibly know up-to-date — so ordinary offline questions use 0 bytes
+   * upfront and only fall back online post-inference if the local model doesn't know.
+   */
+  fun requiresPreInferenceOnlineLookup(prompt: String, hasAttachments: Boolean = false): Boolean {
+    if (hasAttachments) return false
+    val trimmed = prompt.trim()
+    if (trimmed.length < 4) return false
+    if (classifyTask(trimmed) != ChatTaskKind.GENERAL) return false
+    if (tryInstantReply(trimmed, hasAttachments = false) != null) return false
+    if (PERSONAL_CONVO_SKIP_REGEX.containsMatchIn(trimmed)) return false
+    if (!LIVE_OR_CURRENT_REGEX.containsMatchIn(trimmed)) return false
+    val weatherCity = com.example.data.ai.OnlineKnowledgeFetcher.extractWeatherCity(trimmed)
+    val cleaned = weatherCity ?: com.example.data.ai.OnlineKnowledgeFetcher.cleanSearchQuery(trimmed)
+    return com.example.data.ai.OnlineKnowledgeFetcher.extractKeywords(cleaned).isNotEmpty()
+  }
+
+  /**
+   * Returns true if post-inference online fallback is permitted when the offline model is
+   * uncertain, low-confidence, or unable to verify a factual answer.
+   */
+  fun canUseOnlineFallback(prompt: String, hasAttachments: Boolean = false): Boolean {
+    if (hasAttachments) return false
+    val trimmed = prompt.trim()
+    if (trimmed.length < 4) return false
+    if (classifyTask(trimmed) != ChatTaskKind.GENERAL) return false
+    if (tryInstantReply(trimmed, hasAttachments = false) != null) return false
+    if (PERSONAL_CONVO_SKIP_REGEX.containsMatchIn(trimmed)) return false
+    val weatherCity = com.example.data.ai.OnlineKnowledgeFetcher.extractWeatherCity(trimmed)
+    val cleaned = weatherCity ?: com.example.data.ai.OnlineKnowledgeFetcher.cleanSearchQuery(trimmed)
+    return com.example.data.ai.OnlineKnowledgeFetcher.extractKeywords(cleaned).isNotEmpty()
+  }
+
+  /**
    * Unified offline question-understanding & deterministic verification entry point.
    * Handles identity/human talk, exact math, Physics, Electronics, Chemistry, multi-part
    * numericals, and ambiguity clarification (never guessing missing values).
@@ -395,6 +441,7 @@ object ChatPromptBuilder {
     hasImages: Boolean = false,
     hasAttachedDocs: Boolean = false,
     nowMillis: Long = System.currentTimeMillis(),
+    allowOnlineFallback: Boolean = false,
   ): String? {
     val trimmed = prompt.trim()
     if (trimmed.isEmpty()) return null
@@ -423,6 +470,36 @@ object ChatPromptBuilder {
           "Sorry about that! I didn't see a clear question in the previous message. Please write your full question (math, coding, science, writing, or everyday help) and I'll give you a clear, complete answer."
         }
       }
+
+      // Catch bare aspect-only queries like "question type btaoo only" when NO topic exists in history yet
+      val normalizedBare = QuestionUnderstandingEngine.normalizeQuestion(trimmed).first
+      val bareTokens = WORD_REGEX.findAll(normalizedBare.lowercase(Locale.ROOT)).map { it.value }.toList()
+      val bareAspectWords = setOf(
+        "question", "questions", "type", "types", "batao", "bataiye", "only", "sirf",
+        "bas", "pattern", "syllabus", "chapter", "chapters", "topic", "topics", "notes",
+        "marks", "weightage", "format", "answer", "answers", "tell", "me", "give", "show",
+      )
+      if (
+        bareTokens.isNotEmpty() &&
+        bareTokens.size <= 5 &&
+        bareTokens.any { it == "type" || it == "types" || it == "pattern" || it == "syllabus" || it == "weightage" } &&
+        bareTokens.all { it in bareAspectWords }
+      ) {
+        val resolvedTopic = ContextResolver.resolve(normalizedBare, history).activeTopic
+        val hasSubstantiveAssistant = history.any {
+          it.role == MessageRole.ASSISTANT &&
+            it.content.length >= 60 &&
+            !it.content.contains("please provide the question", ignoreCase = true)
+        }
+        if (resolvedTopic.isBlank() && !hasSubstantiveAssistant) {
+          val isHi = prefersHinglish(normalizedBare) || prefersDevanagariHindi(trimmed)
+          return if (isHi) {
+            "Aap kis exam, board, class ya subject ke baare me pooch rahe hain? (Jaise: *UP Board Class 10 Science*, *Maths*, ya koi chapter batayein — main turant exact jawab dungi!)"
+          } else {
+            "Which exam, board, class, or subject are you asking about? For example, mention *UP Board Class 10 Science* or a specific topic and I'll list it right away."
+          }
+        }
+      }
     }
 
     val analysis = QuestionUnderstandingEngine.analyze(
@@ -441,7 +518,7 @@ object ChatPromptBuilder {
     val csResult = CommonSenseEngine.evaluate(
       analysis = analysis,
       hasAttachedDocs = hasAttachedDocs,
-      hasOnlineContext = false,
+      hasOnlineContext = allowOnlineFallback,
     )
     if (csResult.kind != CommonSenseKind.NONE && csResult.response.isNotBlank()) {
       return csResult.response
@@ -762,16 +839,88 @@ object ChatPromptBuilder {
     return COMPLEX_CODING_REGEX.containsMatchIn(clean) || clean.length >= 220
   }
 
+  private val UP_BOARD_REGEX = Regex("""\bup\s+board\b""", RegexOption.IGNORE_CASE)
+  private val MP_BOARD_REGEX = Regex("""\bmp\s+board\b""", RegexOption.IGNORE_CASE)
+  private val BIHAR_BOARD_REGEX = Regex("""\bbihar\s+board\b""", RegexOption.IGNORE_CASE)
+  private val RBSE_REGEX = Regex("""\brbse\b""", RegexOption.IGNORE_CASE)
+  private val HBSE_REGEX = Regex("""\bhbse\b""", RegexOption.IGNORE_CASE)
+  private val SELF_CONTAINED_TOPIC_PREFIX_REGEX = Regex(
+    """^(?:what\s+(?:is|are|was|were)|who\s+(?:is|was|are|were)|define|explain|describe)\s+.+""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val DANGLING_PRONOUN_REGEX = Regex(
+    """\b(it|its|that|this|they|them|their|iska|iski|iske|uska|uski|uske)\b""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val TOPIC_OVERLAP_STOP_WORDS = setOf(
+    "what", "who", "when", "where", "which", "whom", "whose", "why", "how",
+    "define", "explain", "describe", "simply", "short", "brief", "briefly",
+    "detail", "details", "please", "hindi", "hinglish", "english", "about",
+    "this", "that", "with", "from", "into", "mean", "meaning",
+  )
+
+  private fun isSelfContainedUnrelatedTopic(
+    normalizedQuestion: String,
+    history: List<ChatMessage>,
+  ): Boolean {
+    val clean = normalizedQuestion.trim()
+    if (clean.isEmpty()) return false
+    if (ContextResolver.isPastChatRecall(clean) || isFollowUpReference(clean)) return false
+    if (!SELF_CONTAINED_TOPIC_PREFIX_REGEX.containsMatchIn(clean)) return false
+    if (DANGLING_PRONOUN_REGEX.containsMatchIn(clean)) return false
+
+    val contentWords = WORD_REGEX.findAll(clean.lowercase())
+      .map { it.value }
+      .filter { it.length >= 4 && it !in TOPIC_OVERLAP_STOP_WORDS }
+      .distinct()
+      .toList()
+    if (contentWords.isEmpty()) return false
+
+    val recentHistoryText = history.takeLast(8)
+      .joinToString(" ") { it.content }
+      .lowercase()
+    return contentWords.none { recentHistoryText.contains(it) }
+  }
+
   fun normalizePromptForModel(prompt: String, taskKind: ChatTaskKind): String {
     val clean = prompt.trim()
-    if (taskKind != ChatTaskKind.CODING) return clean
-    if (!WAP_REGEX.containsMatchIn(clean)) return clean
-
-    val withoutOnlyWap = clean.replace(WAP_REGEX, "").trim()
-    if (withoutOnlyWap.isEmpty()) {
-      return "Write a complete, compilable example program in C that prints \"Hello, World!\" and adds two numbers, with sample output."
+    if (taskKind == ChatTaskKind.CODING) {
+      if (!WAP_REGEX.containsMatchIn(clean)) return clean
+      val withoutOnlyWap = clean.replace(WAP_REGEX, "").trim()
+      if (withoutOnlyWap.isEmpty()) {
+        return "Write a complete, compilable example program in C that prints \"Hello, World!\" and adds two numbers, with sample output."
+      }
+      return clean.replace(WAP_REGEX, "Write a complete program")
     }
-    return clean.replace(WAP_REGEX, "Write a complete program")
+
+    var expanded = clean
+    if (UP_BOARD_REGEX.containsMatchIn(expanded) &&
+      !expanded.contains("uttar pradesh", ignoreCase = true) &&
+      !expanded.contains("upmsp", ignoreCase = true)
+    ) {
+      expanded = UP_BOARD_REGEX.replace(expanded, "UP Board (UPMSP, Uttar Pradesh Board)")
+    }
+    if (MP_BOARD_REGEX.containsMatchIn(expanded) &&
+      !expanded.contains("madhya pradesh", ignoreCase = true)
+    ) {
+      expanded = MP_BOARD_REGEX.replace(expanded, "MP Board (MPBSE, Madhya Pradesh Board)")
+    }
+    if (BIHAR_BOARD_REGEX.containsMatchIn(expanded) &&
+      !expanded.contains("bseb", ignoreCase = true)
+    ) {
+      expanded = BIHAR_BOARD_REGEX.replace(expanded, "Bihar Board (BSEB)")
+    }
+    if (RBSE_REGEX.containsMatchIn(expanded) &&
+      !expanded.contains("rajasthan", ignoreCase = true)
+    ) {
+      expanded = RBSE_REGEX.replace(expanded, "RBSE (Rajasthan Board)")
+    }
+    if (HBSE_REGEX.containsMatchIn(expanded) &&
+      !expanded.contains("haryana", ignoreCase = true)
+    ) {
+      expanded = HBSE_REGEX.replace(expanded, "HBSE (Haryana Board)")
+    }
+    return expanded
   }
 
   fun buildPlan(
@@ -856,7 +1005,19 @@ object ChatPromptBuilder {
       if (hasPrefix) {
         append("Question: ")
       }
-      append(rawModelPrompt)
+      val resolvedModelPrompt = when {
+        isFollowUp &&
+          followUp.activeTopic.isNotBlank() &&
+          Regex("""\bquestion\s+types?\b""", RegexOption.IGNORE_CASE).containsMatchIn(rawModelPrompt) ->
+          "$rawModelPrompt (list the exam question types such as MCQ, Very Short, Short, and Long Answer specifically for: ${followUp.activeTopic})"
+        taskKind == ChatTaskKind.GENERAL &&
+          Regex("""\b(UP Board|MP Board|Bihar Board|RBSE|HBSE)\b""", RegexOption.IGNORE_CASE).containsMatchIn(rawModelPrompt) &&
+          Regex("""\bsyllabus\b""", RegexOption.IGNORE_CASE).containsMatchIn(rawModelPrompt) &&
+          !Regex("""\bclass\s*\d+|9th|10th|11th|12th|high\s+school|intermediate\b""", RegexOption.IGNORE_CASE).containsMatchIn(rawModelPrompt) ->
+          "$rawModelPrompt (provide a clear structured overview for Class 10 High School and Class 12 Intermediate main subjects and official syllabus focus; do not ask which board)"
+        else -> rawModelPrompt
+      }
+      append(resolvedModelPrompt)
     }
 
     val isComplexCoding = taskKind == ChatTaskKind.CODING &&
@@ -947,6 +1108,9 @@ object ChatPromptBuilder {
           } else {
             append(" Never echo the question.")
           }
+          if (history.isNotEmpty() && (isFollowUp || !isSelfContainedUnrelatedTopic(analysis.normalizedQuestion, history))) {
+            append(" Use earlier chat context when helpful.")
+          }
           if (isDevanagari) append(" Reply in Hindi.")
           else if (isHinglish) append(" Reply in Hinglish.")
         }
@@ -965,22 +1129,22 @@ object ChatPromptBuilder {
     }
 
     val topK = when (taskKind) {
-      ChatTaskKind.CODING, ChatTaskKind.LETTER_OR_EMAIL -> 24
+      ChatTaskKind.CODING, ChatTaskKind.LETTER_OR_EMAIL -> 20
       ChatTaskKind.WRITING, ChatTaskKind.GENERAL ->
-        if (analysis.subject in setOf(QuestionSubject.MATHEMATICS, QuestionSubject.PHYSICS, QuestionSubject.ELECTRONICS, QuestionSubject.CHEMISTRY)) 16 else 28
+        if (analysis.subject in setOf(QuestionSubject.MATHEMATICS, QuestionSubject.PHYSICS, QuestionSubject.ELECTRONICS, QuestionSubject.CHEMISTRY)) 16 else 20
     }
 
     val topP = when (taskKind) {
       ChatTaskKind.CODING -> 0.90f
       ChatTaskKind.LETTER_OR_EMAIL -> 0.88f
-      ChatTaskKind.WRITING, ChatTaskKind.GENERAL -> 0.90f
+      ChatTaskKind.WRITING, ChatTaskKind.GENERAL -> 0.88f
     }
 
-    val isStandaloneTask = !isFollowUp && !hasAttachedDocs && !hasImages &&
-      (taskKind == ChatTaskKind.CODING ||
-        taskKind == ChatTaskKind.LETTER_OR_EMAIL ||
-        taskKind == ChatTaskKind.GENERAL ||
-        taskKind == ChatTaskKind.WRITING)
+    val isStandaloneTask = !isFollowUp && !hasAttachedDocs && !hasImages && when (taskKind) {
+      ChatTaskKind.CODING, ChatTaskKind.LETTER_OR_EMAIL -> true
+      ChatTaskKind.GENERAL -> history.isEmpty() || isSelfContainedUnrelatedTopic(analysis.normalizedQuestion, history)
+      ChatTaskKind.WRITING -> history.isEmpty()
+    }
 
     return ChatExecutionPlan(
       taskKind = taskKind,

@@ -124,6 +124,7 @@ fun MarkdownText(
   content: String,
   textColor: Color,
   modifier: Modifier = Modifier,
+  isStreaming: Boolean = false,
 ) {
   val blocks = remember(content) { parseMarkdownBlocks(content) }
   val codeBg = MaterialTheme.colorScheme.surfaceVariant
@@ -139,6 +140,7 @@ fun MarkdownText(
             is MarkdownBlock.CodeBlock -> CodeBlockCard(
               language = block.language,
               code = block.code,
+              isStreaming = isStreaming,
             )
           is MarkdownBlock.Table -> MarkdownTableCard(
             headers = block.headers,
@@ -214,12 +216,15 @@ fun MarkdownText(
 private fun CodeBlockCard(
   language: String,
   code: String,
+  isStreaming: Boolean = false,
 ) {
   val context = LocalContext.current
   val latestCode by rememberUpdatedState(code)
   val latestLanguage by rememberUpdatedState(language)
   var copied by remember(code) { mutableStateOf(false) }
-  val highlighted = remember(code, language) { highlightCode(code) }
+  val highlighted = remember(code, language, isStreaming) {
+    highlightCode(code, skipRegexHighlighting = isStreaming && code.length > 1200)
+  }
 
   LaunchedEffect(copied) {
     if (copied) {
@@ -402,10 +407,13 @@ private fun MathBlockCard(
   }
 }
 
-private fun highlightCode(code: String): AnnotatedString = buildAnnotatedString {
+private fun highlightCode(
+  code: String,
+  skipRegexHighlighting: Boolean = false,
+): AnnotatedString = buildAnnotatedString {
   append(code)
   addStyle(SpanStyle(color = CodeBlockTextDark), 0, code.length)
-  if (code.length > 6000) {
+  if (skipRegexHighlighting || code.length > 6000) {
     return@buildAnnotatedString
   }
 
