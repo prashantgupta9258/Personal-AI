@@ -74,8 +74,8 @@ jobs:
           ### Highlights (v1.5.4 · Seetal)
           - **Smarter Earlier-Chat Context & Board Understanding:** Keeps ongoing Hinglish & general conversation history intact, surfaces omitted earlier turns in long chats, supports cross-chat recall (*"purani chat se answer do"*), expands Indian education boards (`UP Board` / `UPMSP`), fixes common typos (`syllbus`, `btaoo`), and falls back online if the model asks redundant clarifications
           - **Uninterrupted Scrolling During AI Streaming:** Anchors chat auto-follow to the true bottom, immediately yields to user touch/drag gestures so you can freely scroll up and down while AI answers stream, and skips heavy regex syntax passes on long live code blocks until completion
-          - **Smart Offline-First + Minimal Online Fallback:** Answers offline first using local reasoning, exact math/science solvers & \`Gemma 4\`; automatically falls back online (capped at 24 KB Wikipedia/DuckDuckGo + <1 KB Open-Meteo weather JSON) ONLY in the foreground when online and the offline model lacks a verified answer
-          - **Strictly Zero Background Internet Usage:** Immediately cancels active HTTP calls and pauses active/auto model downloads on \`onStop()\`, guaranteeing 0 B background mobile data, and resumes seamlessly on \`onStart()\`
+          - **Smart Offline-First + Minimal Online Fallback:** Answers offline first using local reasoning, exact math/science solvers & \`Gemma 4\`; automatically falls back online (capped at 24 KB Wikipedia/DuckDuckGo + <1 KB Open-Meteo weather JSON) when online and the offline model lacks a verified answer
+          - **Background Answer & Model Support (Zero Idle Polling):** Permits active answer lookups and AI model downloads/loading to finish cleanly in the background if you switch apps, while keeping idle background telemetry at 0 B and recovering interrupted transfers via \`.part\` HTTP Range
           - **Max Per-Device Token & Answer Speed:** \`DevicePerformanceTuner\` inspects big.LITTLE CPU cluster frequencies & RAM for optimal thread/sampler tuning, batches streaming tokens, parallelizes doc/memory retrieval, and preserves 6 GB RAM crash guards
           - **Compact Reliable APK Packaging:** Legacy JNI lib packaging (\`~60 MB\` v2-signed, 16KB aligned APK)
           EOF
@@ -106,10 +106,21 @@ jobs:
           java-version: "21"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
 
       - name: Accept Android SDK licenses
-        run: yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER_BIN="$(command -v sdkmanager || ls -1 "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$SDKMANAGER_BIN" ]; then
+            set +o pipefail
+            yes | "$SDKMANAGER_BIN" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+            set -o pipefail
+          fi
 
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
@@ -147,7 +158,11 @@ jobs:
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/personal-ai.apk
-          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_SDK_ROOT/build-tools/"* | grep -v -- '-rc' | sort -V | tail -n 1)
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS_DIR=$(ls -d "$SDK_ROOT/build-tools/"* 2>/dev/null | grep -v -- '-rc' | sort -V | tail -n 1 || true)
+          if [ -z "$BUILD_TOOLS_DIR" ]; then
+            BUILD_TOOLS_DIR=$(ls -d "$SDK_ROOT/build-tools/"* 2>/dev/null | sort -V | tail -n 1)
+          fi
           unzip -tq dist/personal-ai.apk
           "$BUILD_TOOLS_DIR/zipalign" -c -P 16 4 dist/personal-ai.apk
           "$BUILD_TOOLS_DIR/apksigner" verify --min-sdk-version 24 --verbose dist/personal-ai.apk

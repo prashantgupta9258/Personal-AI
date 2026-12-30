@@ -151,11 +151,14 @@ object DeviceCapabilityChecker {
     )
   }
 
-  fun hasOpenClLibrary(): Boolean = listOf(
+  @Volatile
+  private var cachedOpenClPresent: Boolean? = null
+
+  fun hasOpenClLibrary(): Boolean = cachedOpenClPresent ?: listOf(
     "/system/vendor/lib64/libOpenCL.so",
     "/vendor/lib64/libOpenCL.so",
     "/system/lib64/libOpenCL.so",
-  ).any { File(it).exists() }
+  ).any { File(it).exists() }.also { cachedOpenClPresent = it }
 
   fun evaluateModel(
     model: AiModelDescriptor,

@@ -55,7 +55,7 @@
             "name": "What is Personal AI for Android?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Personal AI (assistant name: Seetal) is an offline-first Android AI assistant built in Kotlin and Jetpack Compose for Android phones and tablets. It runs local Gemma 4 models through Google AI Edge LiteRT-LM 0.21.0 along with 15 built-in tools, PDF and Office document Q&A, image OCR, and optional foreground-only factual fallback."
+              "text": "Personal AI (assistant name: Seetal) is an offline-first Android AI assistant built in Kotlin and Jetpack Compose for Android phones and tablets. It runs local Gemma 4 models through Google AI Edge LiteRT-LM 0.21.0 along with 15 built-in tools, PDF and Office document Q&A, image OCR, and optional on-demand factual fallback."
             }
           },
           {
@@ -143,7 +143,7 @@
             "name": "Does Personal AI use internet in the background?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No. When Android calls MainActivity.onStop() as you minimize or leave the app, active OkHttp knowledge requests cancel immediately and Hugging Face model downloads (including CDN redirects) pause, auto-resuming from their .part file via HTTP Range only when you return to the foreground (onStart())."
+              "text": "There is zero idle background polling or telemetry. However, when you are actively receiving an answer (quick-fact lookup) or downloading and loading a Gemma 4 model, those active tasks are allowed to continue in the background if you switch apps or lock your screen, with .part HTTP Range resume if interrupted."
             }
           },
           {
@@ -151,7 +151,7 @@
             "name": "What happens when online fallback is required?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Online Quick Facts is enabled by default and can be toggled off anytime in Settings. When enabled, open in the foreground, and local inference flags missing current facts, OnlineKnowledgeFetcher strips conversational filler, caps queries at 120 characters, and fetches <=24 KB HTTPS JSON from Open-Meteo (<1 KB), Wikipedia, or DuckDuckGo with a 30-minute in-memory cache; optional Gmail sync uses opt-in OAuth."
+              "text": "Online Quick Facts is enabled by default and can be toggled off anytime in Settings. When enabled, online, and local inference flags missing current facts during an answer, OnlineKnowledgeFetcher strips conversational filler, caps queries at 120 characters, and fetches <=24 KB HTTPS JSON from Open-Meteo (<1 KB), Wikipedia, or DuckDuckGo with a 30-minute in-memory cache; optional Gmail sync uses opt-in foreground OAuth."
             }
           },
           {
@@ -377,7 +377,7 @@
         </article>
         <article class="card">
           <h3>Q19. Can Personal AI work without an internet connection after model setup?</h3>
-          <p>Yes. After <code>gemma-4-E2B-it.litertlm</code> or <code>gemma-4-E4B-it.litertlm</code> is stored locally in <code>files/models/</code>, everyday chat, 15 workspace tools, document Q&amp;A, and OCR run offline. Connectivity is needed only for optional foreground fallback or optional Gmail sync.</p>
+          <p>Yes. After <code>gemma-4-E2B-it.litertlm</code> or <code>gemma-4-E4B-it.litertlm</code> is stored locally in <code>files/models/</code>, everyday chat, 15 workspace tools, document Q&amp;A, and OCR run offline. Connectivity is needed only for optional online quick-fact fallback or optional Gmail sync.</p>
         </article>
       </div>
     </section>
@@ -385,7 +385,7 @@
     <!-- Group 2: Offline AI vs Online AI Comparison -->
     <section class="section section-tinted" aria-labelledby="faq-comparison-heading">
       <h2 id="faq-comparison-heading">Q18. What is the difference between offline AI and online AI?</h2>
-      <p class="section-link-note">Offline AI runs model weights inside your phone's RAM and processor, whereas online AI sends prompts to remote servers. Personal AI combines offline-first inference with an optional foreground-only fallback.</p>
+      <p class="section-link-note">Offline AI runs model weights inside your phone's RAM and processor, whereas online AI sends prompts to remote servers. Personal AI combines offline-first inference with an optional on-demand minimal fallback.</p>
       <div class="req-table-wrap mt-20">
         <table class="req-table">
           <caption class="sr-only">Comparison between offline on-device AI and online cloud AI</caption>
@@ -393,7 +393,7 @@
             <tr>
               <th scope="col">Aspect</th>
               <th scope="col">Offline On-Device AI (Default in Personal AI)</th>
-              <th scope="col">Online Cloud AI / Foreground Fallback</th>
+              <th scope="col">Online Cloud AI / On-Demand Fallback</th>
             </tr>
           </thead>
           <tbody>
@@ -467,11 +467,11 @@
         </article>
         <article class="card">
           <h3>Q12. Does Personal AI use internet in the background?</h3>
-          <p>No. When Android calls <code>MainActivity.onStop()</code> as you switch apps or lock the screen, active OkHttp factual requests cancel immediately and Hugging Face model downloads (including CDN redirects) pause, auto-resuming via <code>.part</code> HTTP Range when you reopen the app (<code>onStart()</code>). <a href="../privacy/" class="inline-link">Review Privacy Audit</a>.</p>
+          <p>There is zero idle background polling or telemetry. However, when you are actively receiving an answer (quick-fact lookup) or downloading and loading a Gemma 4 model, those active tasks are allowed to continue in the background if you switch apps or lock your screen, with <code>.part</code> HTTP Range resume if interrupted. <a href="../privacy/" class="inline-link">Review Privacy Audit</a>.</p>
         </article>
         <article class="card">
           <h3>Q13. What happens when online fallback is required?</h3>
-          <p><em>Online Quick Facts</em> is enabled by default and toggleable in Settings. When enabled, open in the foreground, and local output lacks live weather or current facts, <code>OnlineKnowledgeFetcher</code> strips conversational filler, caps the query at 120 characters, and fetches &le;24 KB HTTPS JSON from Open-Meteo (&lt;1 KB), Wikipedia, or DuckDuckGo with a 30-minute cache; optional Gmail sync uses opt-in OAuth.</p>
+          <p><em>Online Quick Facts</em> is enabled by default and toggleable in Settings. When enabled, online, and local output lacks live weather or current facts during an answer, <code>OnlineKnowledgeFetcher</code> strips conversational filler, caps the query at 120 characters, and fetches &le;24 KB HTTPS JSON from Open-Meteo (&lt;1 KB), Wikipedia, or DuckDuckGo with a 30-minute cache; optional Gmail sync uses opt-in foreground OAuth.</p>
         </article>
       </div>
     </section>

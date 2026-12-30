@@ -7,7 +7,7 @@
   <meta http-equiv="content-language" content="en" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <title>Private On-Device AI Assistant Audit | Personal AI</title>
-  <meta name="description" content="Audit Personal AI (Seetal) as a private on-device AI assistant: local SQLite storage, Android local LLM execution, foreground fallback, and endpoint list." />
+  <meta name="description" content="Audit Personal AI (Seetal) as a private on-device AI assistant: local SQLite storage, Android local LLM execution, minimal online fallback, and endpoint list." />
   <link rel="canonical" href="https://personal-ai-nu-five.vercel.app/privacy/" />
 
   <meta property="og:type" content="website" />
@@ -15,7 +15,7 @@
   <meta property="og:locale" content="en_US" />
   <meta property="og:url" content="https://personal-ai-nu-five.vercel.app/privacy/" />
   <meta property="og:title" content="Private On-Device AI Assistant Audit | Personal AI" />
-  <meta property="og:description" content="Audit Personal AI (Seetal) as a private on-device AI assistant: local SQLite storage, Android local LLM execution, foreground fallback, and endpoint list." />
+  <meta property="og:description" content="Audit Personal AI (Seetal) as a private on-device AI assistant: local SQLite storage, Android local LLM execution, minimal online fallback, and endpoint list." />
   <meta property="og:image" content="https://personal-ai-nu-five.vercel.app/assets/og-image.png" />
   <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
@@ -24,7 +24,7 @@
 
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Private On-Device AI Assistant Audit | Personal AI" />
-  <meta name="twitter:description" content="Audit Personal AI (Seetal) as a private on-device AI assistant: local SQLite storage, Android local LLM execution, foreground fallback, and endpoint list." />
+  <meta name="twitter:description" content="Audit Personal AI (Seetal) as a private on-device AI assistant: local SQLite storage, Android local LLM execution, minimal online fallback, and endpoint list." />
   <meta name="twitter:image" content="https://personal-ai-nu-five.vercel.app/assets/og-image.png" />
   <meta name="twitter:image:alt" content="Personal AI Android privacy and data handling breakdown" />
 
@@ -49,7 +49,7 @@
         "about": { "@id": "https://personal-ai-nu-five.vercel.app/#app" },
         "dateModified": "2026-12-30",
         "inLanguage": "en",
-        "description": "Audit Personal AI (Seetal) as a private on-device AI assistant: local SQLite storage, Android local LLM execution, foreground fallback, and endpoint list."
+        "description": "Audit Personal AI (Seetal) as a private on-device AI assistant: local SQLite storage, Android local LLM execution, minimal online fallback, and endpoint list."
       },
       {
         "@type": "BreadcrumbList",
@@ -193,7 +193,7 @@
     <section class="section" aria-labelledby="local-vs-online-heading">
       <h2 id="local-vs-online-heading">1. Local Storage vs. Network Activity (No Blanket "Zero Data" Claim)</h2>
       <p class="section-link-note">
-        <strong>Direct answer:</strong> Personal AI is offline-first—not strictly zero-network under all settings. Once local weights are downloaded, core inference runs on device, while optional features initiate documented HTTPS connections only in the foreground.
+        <strong>Direct answer:</strong> Personal AI is offline-first—not strictly zero-network under all settings. Once local weights are downloaded, core inference runs on device, with zero idle background polling; documented HTTPS connections run on-demand only for active answer lookups (allowed to finish if backgrounded), AI model downloads/loading (allowed to continue in background), or explicitly authorized foreground Gmail actions.
       </p>
       <div class="grid grid-features mt-20">
         <article class="card">
@@ -208,9 +208,9 @@
         <article class="card">
           <h3>Every Verified Situation Where Data Travels Online</h3>
           <ul class="clean-list">
-            <li><strong>1. Gemma 4 Model Downloads:</strong> Downloading <code>.litertlm</code> files connects via HTTPS (following CDN redirects) to <code>huggingface.co</code> on first launch (E2B if online and space allows) or when triggered manually in AI Models.</li>
-            <li><strong>2. Foreground Online Quick Facts (Default On, Toggleable):</strong> When enabled, online, and active in the foreground, <code>OnlineKnowledgeFetcher</code> may send stripped search terms (&le;120 chars) or extracted city names to Open-Meteo, Wikipedia, or DuckDuckGo. Turn <em>Online Quick Facts</em> off in Settings to disable this completely.</li>
-            <li><strong>3. Optional Gmail Integration (Opt-In Only):</strong> Only if you explicitly authorize Gmail via Google Identity Services does the app contact Google OAuth and Gmail API endpoints.</li>
+            <li><strong>1. Gemma 4 Model Downloads &amp; Setup:</strong> Downloading <code>.litertlm</code> files connects via HTTPS (following CDN redirects) to <code>huggingface.co</code> on first launch (E2B if online and space allows) or when triggered manually in AI Models, and active downloads/model loads can continue in the background.</li>
+            <li><strong>2. On-Demand Online Quick Facts (Default On, Toggleable):</strong> When enabled, online, and answering a question whose local output lacks live/current facts, <code>OnlineKnowledgeFetcher</code> may send stripped search terms (&le;120 chars) or extracted city names to Open-Meteo, Wikipedia, or DuckDuckGo (permitted to finish even if backgrounded mid-answer). Turn <em>Online Quick Facts</em> off in Settings to disable this completely.</li>
+            <li><strong>3. Optional Gmail Integration (Opt-In Foreground Only):</strong> Only if you explicitly authorize Gmail via Google Identity Services does the app contact Google OAuth and Gmail API endpoints while in the foreground.</li>
           </ul>
         </article>
       </div>
@@ -222,10 +222,10 @@
         <article class="card">
           <h3>MainActivity Lifecycle Gate</h3>
           <p>
-            In <code>MainActivity.onStop()</code> (minimizing the app or switching tasks), <code>viewModel.setAppInForeground(false)</code> cancels all active <code>OnlineKnowledgeFetcher</code> OkHttp calls immediately and pauses active <code>ModelDownloadManager</code> downloads into <code>.part</code> files.
+            In <code>MainActivity.onStop()</code> (minimizing the app or switching tasks), <code>viewModel.setAppInForeground(false)</code> updates <code>OnlineKnowledgeFetcher</code> and <code>ModelDownloadManager</code> while permitting active quick-fact answer lookups and ongoing model downloads/loading to finish cleanly in the background. Idle background polling remains 0 B, and interactive Gmail actions stay foreground-only.
           </p>
           <p>
-            When returning to the app (<code>MainActivity.onStart()</code>), <code>consumeBackgroundPausedModels()</code> automatically resumes any model download that had been interrupted by backgrounding.
+            When returning to the app (<code>MainActivity.onStart()</code>), <code>consumeBackgroundPausedModels()</code> automatically resumes any download that was paused due to connectivity loss or OS background constraints.
           </p>
         </article>
         <article class="card">

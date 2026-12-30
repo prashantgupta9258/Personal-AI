@@ -600,19 +600,19 @@ object ChatPromptBuilder {
           "मैं **Seetal** हूँ, आपका लोकल-फर्स्ट Android AI असिस्टेंट।\n\n" +
             "- **मैं क्या कर सकती हूँ:** नॉर्मल चैट, कोडिंग, ईमेल/लेटर लिखना, गणित (exact local engine), PDF/DOCX/XLSX/PPTX/TXT/CSV सवाल-जवाब, Gemma 4 E2B Vision + ऑफ़लाइन OCR और 15 AI Tools।\n" +
             "- **मुझे कैसे सिखाएँ:** साइड मेन्यू में **Memory** खोलकर अपनी पसंद और नियम सेव करें (जैसे *\"हमेशा छोटे बुलेट पॉइंट्स में जवाब दो\"*)।\n" +
-            "- **इंटरनेट और प्राइवेसी:** बैकग्राउंड में इंटरनेट बिल्कुल यूज़ नहीं होता। सिर्फ ऐप खुला होने पर factual सवालों के लिए हल्का ऑनलाइन डेटा (1–5 KB) यूज़ हो सकता है (Settings में बंद कर सकते हैं)।\n" +
+            "- **इंटरनेट और प्राइवेसी:** कोई फालतू बैकग्राउंड ट्रैकिंग नहीं होती। सिर्फ जवाब देते समय (हल्का 1–5 KB डेटा) और AI मॉडल डाउनलोड/लोड होते समय बैकग्राउंड में इंटरनेट यूज़ हो सकता है (Settings में बंद कर सकते हैं)।\n" +
             "- **लिमिट और स्टोरेज:** सवाल पूछने की कोई limit नहीं है; पुरानी चैट/फोटो/PDF 7 दिन बाद अपने आप साफ हो जाते हैं।"
         isHinglish ->
           "Main **Seetal** hoon — aapka smart, local-first Android AI assistant!\n\n" +
             "- **Main kya kar sakti hoon:** Human jaisi normal chat, coding, Writing Mail (document + conditions), exact math solver, PDF/DOCX/XLSX/PPTX/TXT/CSV Q&A, Gemma 4 E2B Vision + offline OCR, aur 15 AI Tools.\n" +
             "- **Mujhe kaise sikhaayein:** Menu me **Memory** open karke apne rules/facts add karein (jaise *\"Hamesha short aur clear Hinglish me jawab do\"* ya apni study/work details). Main aapke saved rules follow karungi.\n" +
-            "- **Internet & Privacy:** Main **background me internet kabhi use nahi karti**. Sirf app open hone par factual sawalon ke liye minimal online data (~1–5 KB) leti hoon, jise aap **Settings → Online quick facts** se off bhi kar sakte hain.\n" +
+            "- **Internet & Privacy:** Main **idle background me internet use nahi karti**. Sirf answer dete time factual quick facts (~1–5 KB) aur AI model download/load hote time background internet continue ho sakta hai — ise aap **Settings → Online quick facts** se off bhi kar sakte hain.\n" +
             "- **Limits & Storage:** Questions poochne ki koi limit nahi hai (unlimited!). Chats, photos aur PDFs default **7 days** baad auto-delete ho jaate hain."
         else ->
           "I'm **Seetal**, your smart, local-first Android AI assistant!\n\n" +
             "- **What I can do:** Natural chat, coding, document-based email writing, exact math solving, PDF/DOCX/XLSX/PPTX/TXT/CSV Q&A, Gemma 4 E2B Vision + offline OCR, and 15 AI Tools.\n" +
             "- **How to teach me:** Open **Memory** from the menu and save your own preferences, tone rules, or personal facts (for example, *\"Explain simply with short bullet points\"*).\n" +
-            "- **Internet & Privacy:** I **never use the internet in the background**. Only while the app is open, I may fetch lightweight online quick facts (~1–5 KB) for factual questions — and you can toggle this off in **Settings**.\n" +
+            "- **Internet & Privacy:** I never run idle background trackers. Internet is only used during active answers (~1–5 KB quick facts) and AI model downloads/loading (which can finish even in the background), and you can toggle quick facts off in **Settings**.\n" +
             "- **Limits & Storage:** Unlimited questions with no daily cap. Old chats, photos, and PDFs auto-delete after **7 days** by default to keep storage light."
       }
     }
@@ -921,6 +921,11 @@ object ChatPromptBuilder {
       expanded = HBSE_REGEX.replace(expanded, "HBSE (Haryana Board)")
     }
     return expanded
+  }
+
+  fun defaultStandbySystemInstruction(nowMillis: Long = System.currentTimeMillis()): String {
+    val todayText = SimpleDateFormat("EEEE, d MMMM yyyy", Locale.ENGLISH).format(Date(nowMillis))
+    return "You are $ASSISTANT_NAME, a smart, helpful assistant. Date: $todayText. Give a clear, logical, practical answer. No fake confidence % or sources; say if unsure. Never echo the question."
   }
 
   fun buildPlan(

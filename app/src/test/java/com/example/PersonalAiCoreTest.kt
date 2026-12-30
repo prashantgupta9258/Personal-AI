@@ -1650,13 +1650,28 @@ class PersonalAiCoreTest {
     assertTrue(com.example.data.chat.ChatPromptBuilder.shouldUseOnlineLookup("who is the president of India?"))
     assertTrue(com.example.data.chat.ChatPromptBuilder.shouldUseOnlineLookup("photosynthesis kya hai"))
 
-    // Foreground-only guard blocks all network calls when backgrounded
-    val bgResult = com.example.data.ai.OnlineKnowledgeFetcher.fetchQuickFact(
+    // Active answer lookup may continue in background when permitted, while offline or explicit disable blocks all calls
+    assertTrue(
+      com.example.data.ai.OnlineKnowledgeFetcher.isFetchPermittedForTesting(
+        isAppInForeground = false,
+        isOnline = true,
+        allowBackgroundDuringAnswer = true,
+      )
+    )
+    val bgBlockedResult = com.example.data.ai.OnlineKnowledgeFetcher.fetchQuickFact(
       rawPrompt = "who is Albert Einstein",
       isAppInForeground = false,
       isOnline = true,
+      allowBackgroundDuringAnswer = false,
     )
-    assertEquals(null, bgResult)
+    assertEquals(null, bgBlockedResult)
+    val offlineBlockedResult = com.example.data.ai.OnlineKnowledgeFetcher.fetchQuickFact(
+      rawPrompt = "who is Albert Einstein",
+      isAppInForeground = false,
+      isOnline = false,
+      allowBackgroundDuringAnswer = true,
+    )
+    assertEquals(null, offlineBlockedResult)
 
     // Query cleaner & Wikipedia/DDG JSON parsers
     assertEquals(
@@ -1958,5 +1973,88 @@ class PersonalAiCoreTest {
     // Deleting the remaining fresh conversation must also remove its disk photo
     storage.deleteConversation(freshConv.id)
     assertTrue(!freshPhotoFile.exists())
+  }
+
+  @Test
+  fun liteRtLmEngineConfigUsesNoCacheDirectiveToAvoid950MbDiskCache() {
+    assertEquals(":nocache", LiteRtLmEngine.resolvedEngineCacheDir())
+    assertEquals(":nocache", LiteRtLmEngine.NO_CACHE_DIRECTIVE)
+    assertTrue(StorageInspector.isEngineDiskCacheArtifact("gemma-4-E2B-it.litertlm.xnnpack_cache"))
+    assertTrue(StorageInspector.isEngineDiskCacheArtifact("gemma_mldrift_weight_cache.bin"))
+    assertTrue(StorageInspector.isEngineDiskCacheArtifact("gemma_mldrift_program_cache.bin"))
+    assertTrue(!StorageInspector.isEngineDiskCacheArtifact("gemma-4-E2B-it.litertlm"))
+    assertTrue(!StorageInspector.isEngineDiskCacheArtifact("gemma-4-E4B-it.litertlm.part"))
+  }
+
+  @Test
+  fun storageInspectorReclaimsLegacyEngineDiskCacheWhilePreservingModels() = runTest {
+    val legacyDir = File(context.cacheDir, "litertlm_cache").apply { mkdirs() }
+    val staleXnnpack = File(legacyDir, "gemma-4-E2B-it.litertlm.xnnpack_cache").apply {
+      writeBytes(ByteArray(4096))
+    }
+    val staleMldriftWeight = File(context.cacheDir, "gemma_mldrift_weight_cache.bin").apply {
+      writeBytes(ByteArray(2048))
+    }
+    val modelsDir = File(context.filesDir, "models").apply { mkdirs() }
+    val strayModelDirCache = File(modelsDir, "gemma-4-E2B-it.litertlm.xnnpack_cache").apply {
+      writeBytes(ByteArray(1024))
+    }
+    val realModel = File(modelsDir, "gemma-4-E2B-it.litertlm").apply {
+      writeBytes(ByteArray(2048))
+    }
+    val partialDownload = File(modelsDir, "gemma-4-E4B-it.litertlm.part").apply {
+      writeBytes(ByteArray(1024))
+    }
+
+    val freed = StorageInspector.clearExpiredTempFiles(context)
+
+    assertTrue(freed >= 7168L)
+    assertTrue(!legacyDir.exists())
+    assertTrue(!staleXnnpack.exists())
+    assertTrue(!staleMldriftWeight.exists())
+    assertTrue(!strayModelDirCache.exists())
+    assertTrue(realModel.exists())
+    assertTrue(partialDownload.exists())
+  }
+
+  @Test
+  fun standbyConversationSignatureMatchesDefaultGeneralChatPlan() {
+    val fixedNow = 1_767_100_000_000L
+    val standbyInstruction = com.example.data.chat.ChatPromptBuilder.defaultStandbySystemInstruction(nowMillis = fixedNow)
+    val plan = com.example.data.chat.ChatPromptBuilder.buildPlan(
+      prompt = "Suggest five ways to improve daily focus",
+      history = emptyList(),
+      userTemperature = 0.4f,
+      userMaxOutputTokens = 1024,
+      hasAttachedDocs = false,
+      hasImages = false,
+      modelContextWindow = 4096,
+      nowMillis = fixedNow,
+    )
+    assertEquals(plan.systemInstruction, standbyInstruction)
+    assertEquals(
+      LiteRtLmEngine.buildBaseConversationSignature(
+        temperature = 0.4f,
+        topK = 20,
+        topP = 0.88f,
+        effectiveSystemInstruction = standbyInstruction,
+      ),
+      LiteRtLmEngine.buildBaseConversationSignature(
+        temperature = plan.temperature,
+        topK = plan.topK,
+        topP = plan.topP,
+        effectiveSystemInstruction = plan.systemInstruction,
+      ),
+    )
+    assertEquals("__standby_warm_conversation__", LiteRtLmEngine.STANDBY_CONVERSATION_ID)
+  }
+
+  @Test
+  fun devicePerformanceTunerLightweightDefaultsProduceValidProfile() {
+    val profile = com.example.data.ai.DevicePerformanceTuner.lightweightDefaults()
+    assertTrue(profile.totalCores >= 1)
+    assertTrue(profile.recommendedCpuThreads >= 1)
+    assertTrue(profile.recommendedContextLength >= 1024)
+    assertTrue(profile.summaryLabel.isNotBlank())
   }
 }

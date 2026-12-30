@@ -51,6 +51,7 @@ class SmartOfflineSpeedAndZeroBackgroundTest {
   @Before
   fun setUp() {
     OnlineKnowledgeFetcher.setForegroundAllowed(true)
+    OnlineKnowledgeFetcher.setBackgroundAllowedDuringActiveAnswer(true)
     OnlineKnowledgeFetcher.clearCache()
     OnlineKnowledgeFetcher.resetSessionBytesForTesting()
   }
@@ -58,6 +59,7 @@ class SmartOfflineSpeedAndZeroBackgroundTest {
   @After
   fun tearDown() {
     OnlineKnowledgeFetcher.setForegroundAllowed(true)
+    OnlineKnowledgeFetcher.setBackgroundAllowedDuringActiveAnswer(true)
     OnlineKnowledgeFetcher.clearCache()
     OnlineKnowledgeFetcher.resetSessionBytesForTesting()
   }
@@ -202,24 +204,37 @@ class SmartOfflineSpeedAndZeroBackgroundTest {
   }
 
   @Test
-  fun onlineKnowledgeFetcher_enforcesStrictZeroBackgroundTrafficAndCompactWeatherParsing() = runTest {
+  fun onlineKnowledgeFetcher_allowsActiveAnswerLookupInBackgroundAndBlocksWhenOfflineOrDisabled() = runTest {
     OnlineKnowledgeFetcher.setForegroundAllowed(false)
-    val bgResult = OnlineKnowledgeFetcher.fetchQuickFact(
+
+    // Active answers MAY continue using minimal internet in the background when online
+    assertTrue(
+      "Active answer lookup should be permitted in background by default",
+      OnlineKnowledgeFetcher.isFetchPermittedForTesting(
+        isAppInForeground = false,
+        isOnline = true,
+      ),
+    )
+
+    // When offline, network calls remain strictly blocked (0 B)
+    val offlineResult = OnlineKnowledgeFetcher.fetchQuickFact(
       rawPrompt = "today weather in Delhi?",
-      isAppInForeground = true,
-      isOnline = true,
+      isAppInForeground = false,
+      isOnline = false,
       preferHindi = false,
     )
-    assertNull("Background lock must block all network lookups", bgResult)
+    assertNull("Offline state must block all network lookups", offlineResult)
     assertEquals(0L, OnlineKnowledgeFetcher.sessionBytesUsed.value)
 
-    val fgArgFalseResult = OnlineKnowledgeFetcher.fetchQuickFact(
+    // When background-during-answer is explicitly disabled, background requests stay blocked (0 B)
+    OnlineKnowledgeFetcher.setBackgroundAllowedDuringActiveAnswer(false)
+    val blockedBgResult = OnlineKnowledgeFetcher.fetchQuickFact(
       rawPrompt = "Photosynthesis",
       isAppInForeground = false,
       isOnline = true,
       preferHindi = false,
     )
-    assertNull(fgArgFalseResult)
+    assertNull(blockedBgResult)
     assertEquals(0L, OnlineKnowledgeFetcher.sessionBytesUsed.value)
 
     // Open-Meteo city extraction & tiny JSON parsing
@@ -243,12 +258,29 @@ class SmartOfflineSpeedAndZeroBackgroundTest {
   }
 
   @Test
-  fun modelDownloadManager_refusesBackgroundDownloadAndPausesForForegroundResume() {
+  fun modelDownloadManager_allowsBackgroundDownloadsByDefaultAndOnlyPausesWhenDisabled() {
     val context = ApplicationProvider.getApplicationContext<Application>()
     val manager = ModelDownloadManager(context, LocalEngineRegistry.catalog)
     val starter = LocalEngineRegistry.findById(LocalEngineRegistry.DEFAULT_MODEL_ID)
 
+    // Background downloads stay enabled by default even when setForegroundAllowed(false)
     manager.setForegroundAllowed(false)
+    var msgWhenAllowedInBg: String? = null
+    manager.startOrResumeDownload(
+      model = starter,
+      availableStorageBytes = 100L, // Trigger storage guard cleanly without hitting live network
+    ) { res ->
+      msgWhenAllowedInBg = res.exceptionOrNull()?.message
+    }
+    assertNotNull(msgWhenAllowedInBg)
+    assertTrue(
+      "Background mode must NOT pause download when background downloads are enabled",
+      msgWhenAllowedInBg!!.contains("storage", ignoreCase = true),
+    )
+    assertTrue(manager.consumeBackgroundPausedModels().isEmpty())
+
+    // Disabling background downloads explicitly pauses/queues backgrounded transfers
+    manager.setAllowBackgroundDownloads(false)
     var failureMsg: String? = null
     manager.startOrResumeDownload(
       model = starter,
@@ -268,7 +300,7 @@ class SmartOfflineSpeedAndZeroBackgroundTest {
   }
 
   @Test
-  fun privacyScreen_rendersZeroBackgroundStatsAndForegroundBytes() {
+  fun privacyScreen_rendersAnswerAndModelBackgroundStatsAndSessionBytes() {
     composeTestRule.setContent {
       PersonalAiTheme {
         PrivacySecurityScreen(
@@ -292,10 +324,10 @@ class SmartOfflineSpeedAndZeroBackgroundTest {
     }
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Background internet usage").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithText("Blocked (0 B)").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithText("Foreground quick facts used").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Answers & model setup only").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Online quick facts used").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText(com.example.data.util.FormatUtils.formatBytes(2048L)).performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithText("Foreground only · 0 B background").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("On-demand · Answers & downloads").performScrollTo().assertIsDisplayed()
   }
 
   @Test

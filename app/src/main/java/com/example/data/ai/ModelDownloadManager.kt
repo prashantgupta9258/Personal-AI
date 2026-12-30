@@ -50,6 +50,9 @@ class ModelDownloadManager(
   @Volatile
   private var foregroundAllowed: Boolean = true
 
+  @Volatile
+  private var allowBackgroundDownloads: Boolean = true
+
   private val _states = MutableStateFlow<Map<String, ModelDownloadInfo>>(emptyMap())
   val states: StateFlow<Map<String, ModelDownloadInfo>> = _states.asStateFlow()
 
@@ -244,10 +247,20 @@ class ModelDownloadManager(
       installed
     }
 
+  private fun isTransferPermitted(): Boolean = foregroundAllowed || allowBackgroundDownloads
+
+  @Synchronized
+  fun setAllowBackgroundDownloads(allowed: Boolean) {
+    allowBackgroundDownloads = allowed
+    if (!allowed && !foregroundAllowed) {
+      pauseAllForBackground()
+    }
+  }
+
   @Synchronized
   fun setForegroundAllowed(allowed: Boolean) {
     foregroundAllowed = allowed
-    if (!allowed) {
+    if (!allowed && !allowBackgroundDownloads) {
       pauseAllForBackground()
     }
   }
@@ -288,7 +301,7 @@ class ModelDownloadManager(
     availableStorageBytes: Long,
     onResult: (Result<String>) -> Unit = {},
   ) {
-    if (!foregroundAllowed) {
+    if (!isTransferPermitted()) {
       val part = partialFile(model)
       val downloaded = if (part.exists()) part.length() else 0L
       updateState(model.id) {
@@ -323,7 +336,7 @@ class ModelDownloadManager(
       val maxAutoRetries = 3
       var lastError: Throwable? = null
       try {
-        while (attempt <= maxAutoRetries && isActive && foregroundAllowed) {
+        while (attempt <= maxAutoRetries && isActive && isTransferPermitted()) {
           var currentCall: Call? = null
           try {
             val resumeOffset = if (partFile.exists()) partFile.length() else 0L
@@ -389,7 +402,7 @@ class ModelDownloadManager(
                   var lastEmitTime = System.currentTimeMillis()
                   var bytesSinceEmit = 0L
 
-                  while (isActive && foregroundAllowed) {
+                  while (isActive && isTransferPermitted()) {
                     val read = input.read(buffer)
                     if (read == -1) break
                     output.write(buffer, 0, read)
@@ -416,7 +429,7 @@ class ModelDownloadManager(
                 }
               }
 
-              if (!isActive || !foregroundAllowed) {
+              if (!isActive || !isTransferPermitted()) {
                 updateState(model.id) {
                   ModelDownloadInfo(
                     state = ModelInstallStatus.PAUSED,
@@ -478,7 +491,7 @@ class ModelDownloadManager(
             throw e
           } catch (e: IOException) {
             lastError = e
-            if (!isActive || !foregroundAllowed) throw CancellationException("Paused or cancelled")
+            if (!isActive || !isTransferPermitted()) throw CancellationException("Paused or cancelled")
             attempt++
             if (attempt <= maxAutoRetries) {
               delay(1500L * attempt)

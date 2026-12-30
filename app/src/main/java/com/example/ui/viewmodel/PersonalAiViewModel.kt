@@ -143,9 +143,7 @@ class PersonalAiViewModel(
     val previous = isAppInForeground.getAndSet(inForeground)
     OnlineKnowledgeFetcher.setForegroundAllowed(inForeground)
     downloadManager.setForegroundAllowed(inForeground)
-    if (!inForeground) {
-      downloadManager.pauseAllForBackground()
-    } else if (!previous) {
+    if (inForeground && !previous) {
       viewModelScope.launch {
         val toResume = downloadManager.consumeBackgroundPausedModels()
         val net = connectivityMonitor.currentStatus()
@@ -212,7 +210,7 @@ class PersonalAiViewModel(
   private val _deviceCapabilities = MutableStateFlow(DeviceCapabilities())
   val deviceCapabilities: StateFlow<DeviceCapabilities> = _deviceCapabilities.asStateFlow()
 
-  private val _deviceSpeedProfile = MutableStateFlow(DevicePerformanceTuner.inspect(application))
+  private val _deviceSpeedProfile = MutableStateFlow(DevicePerformanceTuner.lightweightDefaults())
   val deviceSpeedProfile: StateFlow<DeviceSpeedProfile> = _deviceSpeedProfile.asStateFlow()
 
   val sessionOnlineBytes: StateFlow<Long> = OnlineKnowledgeFetcher.sessionBytesUsed
@@ -582,13 +580,19 @@ class PersonalAiViewModel(
     viewModelScope.launch {
       withContext(Dispatchers.IO) {
         runCatching { LiteRtLmEngine.ensureNativeLibraryPreloaded() }
+        runCatching { downloadManager.refreshLocalFiles() }
+      }
+      val initialSettings = runCatching { settingsRepo.settings.first() }.getOrNull()
+      val provisionJob = launch {
+        autoProvisionStarterModel()
+      }
+      launch(Dispatchers.IO) {
         runCatching { storage.finalizeOrphanedPendingMessages() }
         runCatching { runAutoCleanupIfEnabled() }
         refreshCapabilitiesInternal()
       }
       runCatching {
-        val initialSettings = settingsRepo.settings.first()
-        if (initialSettings.saveChatHistory) {
+        if (initialSettings?.saveChatHistory == true) {
           val savedConvId = settingsRepo.getActiveConversationId()
           if (savedConvId != null && _activeConversationId.value == null) {
             val savedConv = storage.getConversation(savedConvId)
@@ -599,15 +603,15 @@ class PersonalAiViewModel(
               settingsRepo.setActiveConversationId(null)
             }
           }
-        } else {
+        } else if (initialSettings != null) {
           settingsRepo.setActiveConversationId(null)
         }
       }
-      autoProvisionStarterModel()
+      provisionJob.join()
     }
     viewModelScope.launch {
       connectivity.collect { net ->
-        if (net.isOnline && isAppInForeground.get()) {
+        if (net.isOnline) {
           maybeAutoDownloadStarterModel()
         }
       }
@@ -1146,7 +1150,6 @@ class PersonalAiViewModel(
   // --- Model Management Actions ---
 
   fun downloadModel(model: AiModelDescriptor) {
-    if (!isAppInForeground.get()) return
     viewModelScope.launch {
       withContext(Dispatchers.IO) {
         refreshCapabilitiesInternal()
@@ -1156,7 +1159,6 @@ class PersonalAiViewModel(
         notifyMessage("Internet connection required to download ${model.name}.")
         return@launch
       }
-      if (!isAppInForeground.get()) return@launch
       if (model.id == LocalEngineRegistry.DEFAULT_MODEL_ID) {
         settingsRepo.setStarterDownloadSuppressed(false)
       }
@@ -1168,7 +1170,7 @@ class PersonalAiViewModel(
         result.onSuccess {
           viewModelScope.launch {
             withContext(Dispatchers.IO) { refreshCapabilitiesInternal() }
-            if (isAppInForeground.get() && aiEngine.getModelStatus().loadedModelId == null) {
+            if (aiEngine.getModelStatus().loadedModelId == null) {
               loadModel(model)
             } else {
               _snackbarEvents.emit("${model.name} downloaded and verified.")
@@ -1197,24 +1199,20 @@ class PersonalAiViewModel(
       withContext(Dispatchers.IO) { refreshCapabilitiesInternal() }
       settingsRepo.setStarterModelSetupDone(true)
       settingsRepo.setStarterDownloadSuppressed(false)
-      if (isAppInForeground.get()) {
-        val loadResult = ensureLocalModelReady()
-        loadResult.onFailure { err ->
-          _snackbarEvents.emit(err.message ?: "Unable to load pre-installed model.")
-        }
+      val loadResult = ensureLocalModelReady()
+      loadResult.onFailure { err ->
+        _snackbarEvents.emit(err.message ?: "Unable to load pre-installed model.")
       }
       return
     }
 
-    // 2. If any local model already exists on disk, auto-load it safely into memory if foreground & RAM allow.
+    // 2. If any local model already exists on disk, auto-load it safely into memory if RAM allows.
     withContext(Dispatchers.IO) { downloadManager.refreshLocalFiles() }
     val hasLocalModel = availableModels.any { downloadManager.isModelDownloaded(it.id) }
     if (hasLocalModel) {
       settingsRepo.setStarterModelSetupDone(true)
       settingsRepo.setStarterDownloadSuppressed(false)
-      if (isAppInForeground.get()) {
-        ensureLocalModelReady()
-      }
+      ensureLocalModelReady()
       return
     }
 
@@ -1224,7 +1222,6 @@ class PersonalAiViewModel(
 
   private suspend fun maybeAutoDownloadStarterModel() {
     autoProvisionMutex.withLock {
-      if (!isAppInForeground.get()) return
       if (settingsRepo.isStarterDownloadSuppressed()) return
       if (availableModels.any { downloadManager.isModelDownloaded(it.id) }) return
 
@@ -1238,7 +1235,7 @@ class PersonalAiViewModel(
       }
 
       val net = connectivityMonitor.currentStatus()
-      if (!net.isOnline || !isAppInForeground.get()) return
+      if (!net.isOnline) return
 
       val caps = withContext(Dispatchers.IO) {
         refreshCapabilitiesInternal()
@@ -1267,7 +1264,7 @@ class PersonalAiViewModel(
           viewModelScope.launch {
             settingsRepo.setStarterModelSetupDone(true)
             withContext(Dispatchers.IO) { refreshCapabilitiesInternal() }
-            if (isAppInForeground.get() && aiEngine.getModelStatus().loadedModelId == null) {
+            if (aiEngine.getModelStatus().loadedModelId == null) {
               loadModel(starter)
             } else {
               _snackbarEvents.emit("${starter.name} ready! Tap Load in AI Models when ready to chat.")
@@ -1622,12 +1619,11 @@ class PersonalAiViewModel(
 
       // Offline-first gate: normal/timeless questions spend 0 bytes upfront and fall back online
       // only if the local brain cannot answer accurately; live weather/news/current facts look up
-      // upfront in parallel with model/doc/memory prep. Never runs in background.
+      // upfront in parallel with model/doc/memory prep. Active answers can complete even if minimized.
       val netNow = connectivityMonitor.currentStatus()
       val canUseOnlineFallback = !hasImages &&
         !hasAnyDocs &&
         s.onlineQuickFactsEnabled &&
-        isAppInForeground.get() &&
         netNow.isOnline
       val promptForInstant = if (hasImages && ocrCombinedText.isNotBlank() && prompt.length < 30) {
         ocrCombinedText
@@ -1663,6 +1659,17 @@ class PersonalAiViewModel(
         return@launch
       }
 
+      val assistantId = UUID.randomUUID().toString()
+      val baseTimestamp = System.currentTimeMillis()
+      _streamingMessage.value = ChatMessage(
+        id = assistantId,
+        conversationId = conversationId,
+        role = MessageRole.ASSISTANT,
+        content = "",
+        timestamp = baseTimestamp,
+        status = MessageStatus.PENDING,
+      )
+
       val requiresPreLookup = canUseOnlineFallback &&
         ChatPromptBuilder.requiresPreInferenceOnlineLookup(effectivePrompt, hasAttachments = false)
 
@@ -1674,6 +1681,7 @@ class PersonalAiViewModel(
               isAppInForeground = isAppInForeground.get(),
               isOnline = connectivityMonitor.currentStatus().isOnline,
               preferHindi = ChatPromptBuilder.prefersDevanagariHindi(effectivePrompt),
+              allowBackgroundDuringAnswer = true,
             )
           } else {
             null
@@ -1722,7 +1730,6 @@ class PersonalAiViewModel(
       if (readyResult.isFailure || (!hasImages && aiEngine.getModelStatus().loadedModelId == null)) {
         val noModelFact = onlineFact ?: if (
           allowOnlineFallbackForTurn &&
-          isAppInForeground.get() &&
           connectivityMonitor.currentStatus().isOnline &&
           ChatPromptBuilder.canUseOnlineFallback(resolvedPrompt, hasAttachments = false)
         ) {
@@ -1731,11 +1738,13 @@ class PersonalAiViewModel(
             isAppInForeground = isAppInForeground.get(),
             isOnline = connectivityMonitor.currentStatus().isOnline,
             preferHindi = ChatPromptBuilder.prefersDevanagariHindi(resolvedPrompt),
+            allowBackgroundDuringAnswer = true,
           )
         } else {
           null
         }
         if (noModelFact != null) {
+          _streamingMessage.value = null
           storage.saveMessage(
             ChatMessage(
               conversationId = conversationId,
@@ -1747,6 +1756,7 @@ class PersonalAiViewModel(
           _isGenerating.value = false
           return@launch
         } else if (readyResult.isFailure) {
+          _streamingMessage.value = null
           storage.saveMessage(
             ChatMessage(
               conversationId = conversationId,
@@ -1861,8 +1871,6 @@ class PersonalAiViewModel(
       )
       val historyForEngine = if (chatPlan.isolateTurn) emptyList() else history
 
-      val assistantId = UUID.randomUUID().toString()
-      val baseTimestamp = System.currentTimeMillis()
       val buffer = StringBuilder()
       var lastUiEmitTime = 0L
       var lastPersistTime = 0L
@@ -1870,15 +1878,6 @@ class PersonalAiViewModel(
       var latestBestContent = ""
       var pendingCodeContinuationSource: String? = null
       var finalizedMessage = false
-
-      _streamingMessage.value = ChatMessage(
-        id = assistantId,
-        conversationId = conversationId,
-        role = MessageRole.ASSISTANT,
-        content = "",
-        timestamp = baseTimestamp,
-        status = MessageStatus.PENDING,
-      )
 
       try {
         aiEngine.streamResponse(
@@ -1952,12 +1951,11 @@ class PersonalAiViewModel(
 
                 var resolvedContent = verification.refinedAnswer
                 // Smart minimal-data post-inference online fallback:
-                // Only runs in foreground when internet is ON, offline model failed to know/verify,
-                // and no upfront lookup was performed.
+                // Runs when internet is ON, offline model failed to know/verify,
+                // and no upfront lookup was performed (completes smoothly even if minimized mid-answer).
                 if (!requiresPreLookup &&
                   allowOnlineFallbackForTurn &&
                   onlineFact == null &&
-                  isAppInForeground.get() &&
                   connectivityMonitor.currentStatus().isOnline &&
                   ChatPromptBuilder.canUseOnlineFallback(resolvedPrompt, hasAttachments = false) &&
                   AnswerVerificationEngine.needsOnlineFallback(analysisForVerify, verification, rawFinal)
@@ -1967,6 +1965,7 @@ class PersonalAiViewModel(
                     isAppInForeground = isAppInForeground.get(),
                     isOnline = connectivityMonitor.currentStatus().isOnline,
                     preferHindi = ChatPromptBuilder.prefersDevanagariHindi(resolvedPrompt),
+                    allowBackgroundDuringAnswer = true,
                   )
                   if (fallbackFact != null) {
                     resolvedContent = formatOnlineFactAnswer(fallbackFact, resolvedPrompt)

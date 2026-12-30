@@ -7,7 +7,7 @@
   <meta http-equiv="content-language" content="en" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <title>Offline AI Assistant for Android Features | Personal AI</title>
-  <meta name="description" content="Explore Personal AI (Seetal), an offline AI assistant for Android with local Gemma 4 LLM chat, Android document AI, ML Kit OCR, and foreground-only fallback." />
+  <meta name="description" content="Explore Personal AI (Seetal), an offline AI assistant for Android with local Gemma 4 LLM chat, Android document AI, ML Kit OCR, and minimal online fallback." />
   <link rel="canonical" href="https://personal-ai-nu-five.vercel.app/features/" />
 
   <meta property="og:type" content="website" />
@@ -15,7 +15,7 @@
   <meta property="og:locale" content="en_US" />
   <meta property="og:url" content="https://personal-ai-nu-five.vercel.app/features/" />
   <meta property="og:title" content="Offline AI Assistant for Android Features | Personal AI" />
-  <meta property="og:description" content="Explore Personal AI (Seetal), an offline AI assistant for Android with local Gemma 4 LLM chat, Android document AI, ML Kit OCR, and foreground-only fallback." />
+  <meta property="og:description" content="Explore Personal AI (Seetal), an offline AI assistant for Android with local Gemma 4 LLM chat, Android document AI, ML Kit OCR, and minimal online fallback." />
   <meta property="og:image" content="https://personal-ai-nu-five.vercel.app/assets/og-image.png" />
   <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
@@ -24,7 +24,7 @@
 
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Offline AI Assistant for Android Features | Personal AI" />
-  <meta name="twitter:description" content="Explore Personal AI (Seetal), an offline AI assistant for Android with local Gemma 4 LLM chat, Android document AI, ML Kit OCR, and foreground-only fallback." />
+  <meta name="twitter:description" content="Explore Personal AI (Seetal), an offline AI assistant for Android with local Gemma 4 LLM chat, Android document AI, ML Kit OCR, and minimal online fallback." />
   <meta name="twitter:image" content="https://personal-ai-nu-five.vercel.app/assets/og-image.png" />
   <meta name="twitter:image:alt" content="Personal AI features for Android phones and tablets" />
 
@@ -49,7 +49,7 @@
         "about": { "@id": "https://personal-ai-nu-five.vercel.app/#app" },
         "dateModified": "2026-12-30",
         "inLanguage": "en",
-        "description": "Explore Personal AI (Seetal), an offline AI assistant for Android with local Gemma 4 LLM chat, Android document AI, ML Kit OCR, and foreground-only fallback."
+        "description": "Explore Personal AI (Seetal), an offline AI assistant for Android with local Gemma 4 LLM chat, Android document AI, ML Kit OCR, and minimal online fallback."
       },
       {
         "@type": "BreadcrumbList",
@@ -185,7 +185,7 @@
         </nav>
         <h1 id="features-page-title">Offline AI Assistant for Android: Docs, Vision &amp; Tools</h1>
         <p class="hero-subtitle">
-          Technical feature breakdown for <strong>Personal AI</strong> (assistant name: <strong>Seetal</strong>), an offline AI assistant for Android built as an <strong>offline Android chatbot</strong> and <strong>Android document AI</strong> workspace. Verified directly against the v1.5.4 Kotlin source code: how our <strong>Android local LLM</strong> runs Gemma 4 on-device, indexes local files, and isolates foreground-only online fallback.
+          Technical feature breakdown for <strong>Personal AI</strong> (assistant name: <strong>Seetal</strong>), an offline AI assistant for Android built as an <strong>offline Android chatbot</strong> and <strong>Android document AI</strong> workspace. Verified directly against the v1.5.4 Kotlin source code: how our <strong>Android local LLM</strong> runs Gemma 4 on-device, indexes local files, and handles minimal on-demand online fallback.
         </p>
         <div class="hero-cta">
           <a class="btn btn-primary btn-lg" href="../downloads/personal-ai.apk?v=1.5.4" download="personal-ai.apk" data-action="download-apk">Download Android App (.apk)</a>
@@ -221,11 +221,11 @@
     </section>
 
     <section class="section" aria-labelledby="fallback-heading">
-      <h2 id="fallback-heading">Foreground-Only Online Fallback Lifecycle</h2>
+      <h2 id="fallback-heading">On-Demand Online Fallback &amp; Background Support</h2>
       <div class="card">
-        <h3>Query Sanitization, Byte Caps &amp; Activity-Stop Cutoff</h3>
+        <h3>Query Sanitization, Byte Caps &amp; Background Continuation</h3>
         <p>When <em>Online Quick Facts</em> is enabled in Settings and local inference flags missing current facts, <code>OnlineKnowledgeFetcher</code> strips conversational filler, caps queries at 120 characters (or extracted city names for forecasts), and reads bounded HTTPS JSON (&le;24 KB from <code>en/hi.wikipedia.org</code> or <code>api.duckduckgo.com</code>; &lt;1 KB from <code>open-meteo.com</code>) with 2–3.5s timeouts and a 30-entry / 30-minute LRU cache.</p>
-        <p>As soon as <code>MainActivity.onStop()</code> fires when you switch apps or lock your screen, active OkHttp calls cancel and Hugging Face downloads pause immediately. External HTTPS requests still carry standard network IP and User-Agent headers. <a href="../privacy/" class="inline-link">Inspect Full Network &amp; Privacy Audit</a>.</p>
+        <p>There is zero idle background tracking, yet active answer lookups and Hugging Face model downloads/loading are permitted to finish smoothly if you switch apps or lock your screen (recovering via <code>.part</code> HTTP Range if connectivity drops). External HTTPS requests still carry standard network IP and User-Agent headers. <a href="../privacy/" class="inline-link">Inspect Full Network &amp; Privacy Audit</a>.</p>
       </div>
     </section>
 

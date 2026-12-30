@@ -158,53 +158,71 @@ fun MarkdownText(
               2 -> MaterialTheme.typography.titleMedium
               else -> MaterialTheme.typography.titleSmall
             }
+            val formatted = remember(block.text, codeBg, textColor) {
+              formatInlineMarkdown(block.text, codeBg, textColor)
+            }
             Text(
-              text = formatInlineMarkdown(block.text, codeBg, textColor),
+              text = formatted,
               style = style,
               color = textColor,
             )
           }
-          is MarkdownBlock.BulletItem -> Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
+          is MarkdownBlock.BulletItem -> {
+            val formatted = remember(block.text, codeBg, textColor) {
+              formatInlineMarkdown(block.text, codeBg, textColor)
+            }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Text(
+                text = block.marker,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = textColor.copy(alpha = 0.85f),
+              )
+              Text(
+                text = formatted,
+                style = MaterialTheme.typography.bodyLarge,
+                color = textColor,
+                modifier = Modifier.weight(1f),
+              )
+            }
+          }
+          is MarkdownBlock.Quote -> {
+            val formatted = remember(block.text, codeBg, textColor) {
+              formatInlineMarkdown(block.text, codeBg, textColor)
+            }
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(4.dp))
+                .background(textColor.copy(alpha = 0.06f))
+                .padding(vertical = 6.dp, horizontal = 10.dp),
+            ) {
+              Box(
+                modifier = Modifier
+                  .width(3.dp)
+                  .height(18.dp)
+                  .background(MaterialTheme.colorScheme.secondary, RoundedCornerShape(2.dp))
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Text(
+                text = formatted,
+                style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
+                color = textColor.copy(alpha = 0.88f),
+              )
+            }
+          }
+          is MarkdownBlock.Paragraph -> {
+            val formatted = remember(block.text, codeBg, textColor) {
+              formatInlineMarkdown(block.text, codeBg, textColor)
+            }
             Text(
-              text = block.marker,
-              style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-              color = textColor.copy(alpha = 0.85f),
-            )
-            Text(
-              text = formatInlineMarkdown(block.text, codeBg, textColor),
+              text = formatted,
               style = MaterialTheme.typography.bodyLarge,
               color = textColor,
-              modifier = Modifier.weight(1f),
             )
           }
-          is MarkdownBlock.Quote -> Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(4.dp))
-              .background(textColor.copy(alpha = 0.06f))
-              .padding(vertical = 6.dp, horizontal = 10.dp),
-          ) {
-            Box(
-              modifier = Modifier
-                .width(3.dp)
-                .height(18.dp)
-                .background(MaterialTheme.colorScheme.secondary, RoundedCornerShape(2.dp))
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-              text = formatInlineMarkdown(block.text, codeBg, textColor),
-              style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
-              color = textColor.copy(alpha = 0.88f),
-            )
-          }
-          is MarkdownBlock.Paragraph -> Text(
-            text = formatInlineMarkdown(block.text, codeBg, textColor),
-            style = MaterialTheme.typography.bodyLarge,
-            color = textColor,
-          )
         }
         }
       }
@@ -223,7 +241,7 @@ private fun CodeBlockCard(
   val latestLanguage by rememberUpdatedState(language)
   var copied by remember(code) { mutableStateOf(false) }
   val highlighted = remember(code, language, isStreaming) {
-    highlightCode(code, skipRegexHighlighting = isStreaming && code.length > 1200)
+    highlightCode(code, skipRegexHighlighting = isStreaming && code.length > 240)
   }
 
   LaunchedEffect(copied) {

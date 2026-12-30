@@ -21,6 +21,16 @@ object StorageInspector {
   private const val DOCUMENTS_DIR = "documents"
   private const val EMAIL_ATTACHMENTS_DIR = "email_attachments"
   private const val CAMERA_CACHE_DIR = "camera_captures"
+  private const val LEGACY_ENGINE_CACHE_DIR = "litertlm_cache"
+
+  private val ENGINE_CACHE_FILE_SUFFIXES = listOf(
+    ".xnnpack_cache",
+    "_mldrift_weight_cache.bin",
+    "_mldrift_program_cache.bin",
+    ".program_cache",
+    ".mdwc",
+    ".clcache",
+  )
 
   fun inspect(
     context: Context,
@@ -119,8 +129,46 @@ object StorageInspector {
   }
 
   /**
+   * Deletes any legacy LiteRT-LM weight/shader caches (`cacheDir/litertlm_cache` or stray
+   * `.xnnpack_cache` / `_mldrift_*` files in `cacheDir` or `files/models/`). Never deletes
+   * `.litertlm` model weights or `.part` resume downloads.
+   */
+  fun clearLegacyEngineCache(context: Context): Long {
+    var freed = 0L
+    val legacyDir = File(context.cacheDir, LEGACY_ENGINE_CACHE_DIR)
+    if (legacyDir.exists()) {
+      freed += dirSizeBytes(legacyDir)
+      runCatching { legacyDir.deleteRecursively() }
+    }
+    listOf(context.cacheDir, File(context.filesDir, MODELS_DIR)).forEach { dir ->
+      if (!dir.exists()) return@forEach
+      dir.listFiles()?.forEach { file ->
+        if (file.isFile && isEngineDiskCacheArtifact(file.name)) {
+          val size = file.length()
+          if (runCatching { file.delete() }.getOrDefault(false)) {
+            freed += size
+          }
+        }
+      }
+    }
+    return freed
+  }
+
+  internal fun isEngineDiskCacheArtifact(fileName: String): Boolean {
+    if (fileName.endsWith(".litertlm", ignoreCase = true) ||
+      fileName.endsWith(".part", ignoreCase = true)
+    ) {
+      return false
+    }
+    return ENGINE_CACHE_FILE_SUFFIXES.any { suffix ->
+      fileName.endsWith(suffix, ignoreCase = true)
+    }
+  }
+
+  /**
    * Deletes temporary cache files (camera captures, vision previews, cacheDir files)
-   * older than [maxAgeMs]. Preserves active recent files and downloaded AI models.
+   * older than [maxAgeMs], plus any legacy LiteRT-LM weight/program disk caches.
+   * Preserves active recent files and downloaded AI models.
    */
   suspend fun clearExpiredTempFiles(
     context: Context,
@@ -128,7 +176,7 @@ object StorageInspector {
     nowMs: Long = System.currentTimeMillis(),
   ): Long = withContext(Dispatchers.IO) {
     val cutoff = nowMs - maxAgeMs
-    var freed = 0L
+    var freed = clearLegacyEngineCache(context)
     listOf(
       File(context.filesDir, VISION_CACHE_DIR),
       File(context.cacheDir, CAMERA_CACHE_DIR),
@@ -136,9 +184,7 @@ object StorageInspector {
     ).forEach { dir ->
       if (!dir.exists()) return@forEach
       dir.walkTopDown().filter { file ->
-        file.isFile &&
-          file.lastModified() < cutoff &&
-          !file.absolutePath.contains("${File.separator}litertlm_cache${File.separator}")
+        file.isFile && file.lastModified() < cutoff
       }.forEach { file ->
         val size = file.length()
         if (runCatching { file.delete() }.getOrDefault(false)) {

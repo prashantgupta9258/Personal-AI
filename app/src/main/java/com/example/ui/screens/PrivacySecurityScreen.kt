@@ -138,7 +138,7 @@ fun PrivacySecurityScreen(
               color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-              text = "Chats, memory, OCR text, documents, and AI model inference run offline on your phone. Personal AI strictly blocks all background internet usage — network is used only while open for minimal quick facts (~1–5 KB when offline brain is unsure), model downloads, or Gmail.",
+              text = "Chats, memory, OCR text, documents, and AI model inference run locally on your phone. There is zero idle background tracking — network is only used for minimal quick facts (~1–5 KB while answering questions), AI model downloads/loading (which can continue in the background), or optional Gmail.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -157,12 +157,12 @@ fun PrivacySecurityScreen(
         SettingsInfoRow(
           icon = Icons.Outlined.Shield,
           title = "Background internet usage",
-          value = "Blocked (0 B)",
+          value = "Answers & model setup only",
           valueColor = MaterialTheme.colorScheme.secondary,
         )
         SettingsInfoRow(
           icon = Icons.Outlined.Wifi,
-          title = "Foreground quick facts used",
+          title = "Online quick facts used",
           value = FormatUtils.formatBytes(sessionOnlineBytes),
         )
         SettingsInfoRow(
@@ -218,7 +218,7 @@ fun PrivacySecurityScreen(
         SettingsInfoRow(
           icon = Icons.Outlined.Wifi,
           title = "Internet access",
-          value = "Foreground only · 0 B background",
+          value = "On-demand · Answers & downloads",
           showDivider = false,
         )
       }

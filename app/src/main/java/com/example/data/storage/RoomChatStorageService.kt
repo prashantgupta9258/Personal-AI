@@ -1130,7 +1130,7 @@ class RoomChatStorageService(
     val (orphanCount, orphanBytes) = StorageInspector.pruneOrphanedFiles(context, validPaths)
     reclaimedBytes += orphanBytes
 
-    // 6. Remove expired temporary caches (24h+) without touching active LiteRT-LM cache or models
+    // 6. Remove expired temporary caches (24h+) and legacy LiteRT-LM disk cache without touching models
     reclaimedBytes += StorageInspector.clearExpiredTempFiles(
       context = context,
       maxAgeMs = 24L * 60L * 60L * 1000L,

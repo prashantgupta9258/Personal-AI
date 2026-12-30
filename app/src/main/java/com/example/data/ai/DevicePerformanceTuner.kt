@@ -24,6 +24,29 @@ data class DeviceSpeedProfile(
  */
 object DevicePerformanceTuner {
 
+  fun lightweightDefaults(): DeviceSpeedProfile {
+    val totalCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+    val perfCores = when {
+      totalCores >= 10 -> 6
+      totalCores >= 8 -> 4
+      else -> totalCores
+    }
+    val threads = when {
+      totalCores >= 8 -> 6
+      totalCores >= 6 -> 4
+      else -> totalCores.coerceIn(2, 4)
+    }
+    return DeviceSpeedProfile(
+      totalCores = totalCores,
+      performanceCores = perfCores,
+      recommendedCpuThreads = threads,
+      useGpuIfEnabled = false,
+      recommendedContextLength = 2048,
+      fastTopK = 20,
+      summaryLabel = "$threads CPU perf threads · 2048 ctx",
+    )
+  }
+
   fun inspect(
     context: Context,
     requestedContextLength: Int = 4096,

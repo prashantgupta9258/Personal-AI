@@ -86,7 +86,7 @@
             "@type": "HowToStep",
             "position": 5,
             "name": "Launch on Wi-Fi to finish Gemma 4 E2B Instruct setup",
-            "text": "Open Personal AI while connected to Wi-Fi with ~3.0 GB free storage so Gemma 4 E2B Instruct (~2.3 GB) downloads automatically in the foreground."
+            "text": "Open Personal AI while connected to Wi-Fi with ~3.0 GB free storage so Gemma 4 E2B Instruct (~2.3 GB) downloads automatically and loads cleanly (active downloads and model loads can continue in the background)."
           }
         ]
       },
@@ -254,7 +254,7 @@
         </li>
         <li>
           <strong>5. Launch on Wi-Fi to finish Gemma 4 E2B Instruct setup</strong>
-          <span>Open Personal AI while connected to Wi-Fi with ~3.0 GB free space so <strong>Gemma 4 E2B Instruct</strong> (~2.3 GB) downloads in the foreground into <code>files/models/</code>.</span>
+          <span>Open Personal AI while connected to Wi-Fi with ~3.0 GB free space so <strong>Gemma 4 E2B Instruct</strong> (~2.3 GB) downloads into <code>files/models/</code> (transfers and model loading can continue in the background).</span>
         </li>
       </ol>
     </section>
@@ -267,8 +267,8 @@
           <p>On first launch when an internet connection and enough free internal storage are available, Personal AI automatically begins downloading the default model (<strong>Gemma 4 E2B Instruct</strong>, ~2.3 GB) inside app-private storage (<code>files/models/</code>). You can also switch later to <strong>Gemma 4 E4B Instruct</strong> (~3.25 GB) in Settings or AI Models.</p>
         </article>
         <article class="card">
-          <h3>Storage &amp; Foreground Rules</h3>
-          <p>Before first-launch starter setup, <code>DeviceCapabilityChecker</code> requires remaining model bytes plus a <strong>256 MB headroom buffer</strong> (~3.0 GB free recommended for E2B; ~4.0 GB for E4B), while active <code>ModelDownloadManager</code> transfers reserve at least 128 MB. Because background networking pauses on <code>onStop()</code>, keep Personal AI open on Wi-Fi; partial <code>.part</code> downloads resume cleanly via HTTP Range when reopened (<code>onStart()</code>).</p>
+          <h3>Storage &amp; Background Download Rules</h3>
+          <p>Before first-launch starter setup, <code>DeviceCapabilityChecker</code> requires remaining model bytes plus a <strong>256 MB headroom buffer</strong> (~3.0 GB free recommended for E2B; ~4.0 GB for E4B), while active <code>ModelDownloadManager</code> transfers reserve at least 128 MB. Active model downloads and initial model loading are allowed to continue in the background when switching apps; if interrupted by Wi-Fi drops or OS limits, partial <code>.part</code> downloads resume automatically via HTTP Range when reopened (<code>onStart()</code>).</p>
         </article>
       </div>
       <article class="card mt-20">

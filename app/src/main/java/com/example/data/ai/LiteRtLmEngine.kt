@@ -1,6 +1,8 @@
 package com.example.data.ai
 
 import android.content.Context
+import com.example.data.chat.ChatPromptBuilder
+import com.example.data.storage.StorageInspector
 import com.example.domain.model.AiModelDescriptor
 import com.example.domain.model.ChatMessage
 import com.example.domain.model.EngineConnectionState
@@ -18,6 +20,7 @@ import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -69,7 +72,10 @@ class LiteRtLmEngine(
   @Volatile private var loadedContextLength: Int = 2048
   private var activeConversationId: String? = null
   private var activeConfigSignature: String? = null
+  private var activeBaseConfigSignature: String? = null
+  private var activeStandbyMaxOutputTokens: Int = 0
   private var activeEstimatedKvTokens: Int = 0
+  private var standbyWarmJob: Job? = null
 
   private val convLifecycleLock = Any()
   private val currentTurnCancelDispatched = AtomicBoolean(false)
@@ -175,6 +181,9 @@ class LiteRtLmEngine(
           readable = "Low free RAM (${ramCheck.availableMb} MB free, ~${ramCheck.requiredMb} MB needed) to load ${model.name} safely. Close background apps and tap Load.",
         )
       }
+
+      // Remove any legacy ~950 MB LiteRT-LM disk cache before initializing with :nocache
+      clearEngineCache()
 
       val gpuSafe = DeviceCapabilityChecker.isGpuBackendSafe(context)
       val tryGpu = config.preferGpu && model.supportsGpu && gpuSafe
@@ -293,6 +302,14 @@ class LiteRtLmEngine(
         detailMessage = loadMsg,
       )
 
+      if (!loadedVision) {
+        scheduleStandbyConversationWarmup(
+          loadedEngine = initOutcome.first,
+          config = config,
+          maxNumTokens = safeMaxTokens,
+        )
+      }
+
       LoadModelResult(
         success = true,
         modelId = model.id,
@@ -300,6 +317,58 @@ class LiteRtLmEngine(
         message = loadMsg,
         fellBackToCpu = fellBackToCpu,
       )
+    }
+  }
+
+  private fun scheduleStandbyConversationWarmup(
+    loadedEngine: Engine,
+    config: InferenceConfig,
+    maxNumTokens: Int,
+  ) {
+    standbyWarmJob?.cancel()
+    standbyWarmJob = lifecycleScope.launch {
+      mutex.withLock {
+        if (engine !== loadedEngine || activeConversation != null || isStreaming.get()) {
+          return@withLock
+        }
+        val standbyInstruction = ChatPromptBuilder.defaultStandbySystemInstruction()
+        val systemTokens = ConversationContextManager.estimateTokens(standbyInstruction) + 24
+        val maxAllowedOutput = (maxNumTokens - systemTokens - 64).coerceAtLeast(128)
+        val safeMaxCap = if (maxNumTokens <= 1536) 960 else 2048
+        val cappedOutputTokens = config.maxOutputTokens
+          .coerceIn(420, safeMaxCap)
+          .coerceAtMost(maxAllowedOutput)
+        val standbyTemp = config.temperature.coerceIn(0.35f, 0.50f)
+        val standbyTopK = 20
+        val standbyTopP = 0.88f
+        val baseSig = buildBaseConversationSignature(
+          temperature = standbyTemp,
+          topK = standbyTopK,
+          topP = standbyTopP,
+          effectiveSystemInstruction = standbyInstruction,
+        )
+        val signature = "${baseSig}_$cappedOutputTokens"
+        runCatching {
+          val convConfig = ConversationConfig(
+            systemInstruction = Contents.of(standbyInstruction),
+            samplerConfig = SamplerConfig(
+              topK = standbyTopK,
+              topP = standbyTopP.toDouble(),
+              temperature = standbyTemp.toDouble(),
+            ),
+            maxOutputToken = cappedOutputTokens,
+            thinkingConfig = ThinkingConfig(enableThinking = false, thinkingTokenBudget = 0),
+          )
+          loadedEngine.createConversation(convConfig).also {
+            activeConversation = it
+            activeConversationId = STANDBY_CONVERSATION_ID
+            activeConfigSignature = signature
+            activeBaseConfigSignature = baseSig
+            activeStandbyMaxOutputTokens = cappedOutputTokens
+            activeEstimatedKvTokens = systemTokens
+          }
+        }
+      }
     }
   }
 
@@ -311,13 +380,11 @@ class LiteRtLmEngine(
   ): Engine {
     ensureNativeLibraryPreloaded()
     runCatching { Engine.setNativeMinLogSeverity(LogSeverity.ERROR) }
-    val cacheDir = engineCacheDir()
-    val engineConfig = EngineConfig(
-      modelPath = absolutePath,
+    val engineConfig = buildEngineConfig(
+      absolutePath = absolutePath,
       backend = backend,
       visionBackend = visionBackend,
       maxNumTokens = maxNumTokens,
-      cacheDir = cacheDir.absolutePath,
     )
     val candidate = Engine(engineConfig)
     // Only return candidate after initialize() succeeds; never call close() if initialize() throws.
@@ -325,17 +392,9 @@ class LiteRtLmEngine(
     return candidate
   }
 
-  private fun engineCacheDir(): File = File(context.cacheDir, "litertlm_cache").apply {
-    if (!exists()) mkdirs()
-  }
-
   private fun clearEngineCache() {
     runCatching {
-      val dir = File(context.cacheDir, "litertlm_cache")
-      if (dir.exists()) {
-        dir.deleteRecursively()
-      }
-      dir.mkdirs()
+      StorageInspector.clearLegacyEngineCache(context)
     }
   }
 
@@ -395,7 +454,9 @@ class LiteRtLmEngine(
   override fun resetConversationSession() {
     lifecycleScope.launch {
       mutex.withLock {
-        closeActiveConversation()
+        if (activeConversationId != STANDBY_CONVERSATION_ID) {
+          closeActiveConversation()
+        }
       }
     }
   }
@@ -524,15 +585,34 @@ class LiteRtLmEngine(
     var shouldCloseSession = config.forceFreshSession
     try {
       val (conv, needsFresh) = mutex.withLock {
-        val signature = "${config.temperature}_${config.topK}_${config.topP}_${cappedOutputTokens}_${effectiveSystemInstruction.hashCode()}"
+        val baseSig = buildBaseConversationSignature(
+          temperature = config.temperature,
+          topK = config.topK,
+          topP = config.topP,
+          effectiveSystemInstruction = effectiveSystemInstruction,
+        )
+        val signature = "${baseSig}_$cappedOutputTokens"
         val wouldOverflowKv = activeConversation != null &&
           (activeEstimatedKvTokens + latestPromptTokens + cappedOutputTokens > effectiveMaxTokens - 48)
-        val isFresh = config.forceFreshSession ||
-          activeConversation == null ||
-          activeConversationId != conversationId ||
-          activeConfigSignature != signature ||
-          contextResult.requiresReplay ||
-          wouldOverflowKv
+        val canReuseUntouchedStandby = activeConversation != null &&
+          activeConversationId == STANDBY_CONVERSATION_ID &&
+          validImagePaths.isEmpty() &&
+          !contextResult.requiresReplay &&
+          !wouldOverflowKv &&
+          activeBaseConfigSignature == baseSig &&
+          activeStandbyMaxOutputTokens >= cappedOutputTokens
+
+        val isFresh = if (canReuseUntouchedStandby) {
+          activeConversationId = conversationId
+          false
+        } else {
+          config.forceFreshSession ||
+            activeConversation == null ||
+            activeConversationId != conversationId ||
+            activeConfigSignature != signature ||
+            contextResult.requiresReplay ||
+            wouldOverflowKv
+        }
 
         val resolved = if (isFresh) {
           closeActiveConversation()
@@ -550,6 +630,8 @@ class LiteRtLmEngine(
             activeConversation = it
             activeConversationId = conversationId
             activeConfigSignature = signature
+            activeBaseConfigSignature = baseSig
+            activeStandbyMaxOutputTokens = cappedOutputTokens
             activeEstimatedKvTokens = systemTokens
           }
         } else {
@@ -738,6 +820,8 @@ class LiteRtLmEngine(
   }.flowOn(engineDispatcher)
 
   private suspend fun releaseInternal() {
+    standbyWarmJob?.cancel()
+    standbyWarmJob = null
     stopRequested.set(true)
     while (isStreaming.get()) {
       cancelActiveConversationOnce()
@@ -751,6 +835,8 @@ class LiteRtLmEngine(
     loadedSupportsVision = false
     loadedVisionBackendName = null
     activeConfigSignature = null
+    activeBaseConfigSignature = null
+    activeStandbyMaxOutputTokens = 0
     runCatching { currentEngine?.close() }
   }
 
@@ -771,6 +857,8 @@ class LiteRtLmEngine(
       activeConversation = null
       activeConversationId = null
       activeConfigSignature = null
+      activeBaseConfigSignature = null
+      activeStandbyMaxOutputTokens = 0
       activeEstimatedKvTokens = 0
       c
     }
@@ -807,7 +895,31 @@ class LiteRtLmEngine(
   }
 
   companion object {
+    internal const val NO_CACHE_DIRECTIVE = ":nocache"
+    internal const val STANDBY_CONVERSATION_ID = "__standby_warm_conversation__"
     private val nativePreloaded = AtomicBoolean(false)
+
+    internal fun buildBaseConversationSignature(
+      temperature: Float,
+      topK: Int,
+      topP: Float,
+      effectiveSystemInstruction: String,
+    ): String = "${temperature}_${topK}_${topP}_${effectiveSystemInstruction.hashCode()}"
+
+    internal fun resolvedEngineCacheDir(): String = NO_CACHE_DIRECTIVE
+
+    internal fun buildEngineConfig(
+      absolutePath: String,
+      backend: Backend,
+      visionBackend: Backend? = null,
+      maxNumTokens: Int,
+    ): EngineConfig = EngineConfig(
+      modelPath = absolutePath,
+      backend = backend,
+      visionBackend = visionBackend,
+      maxNumTokens = maxNumTokens,
+      cacheDir = resolvedEngineCacheDir(),
+    )
 
     /**
      * Loads `liblitertlm_jni.so` explicitly before any LiteRT-LM class triggers

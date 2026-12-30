@@ -104,7 +104,7 @@
         ],
         "featureList": [
           "Offline-first on-device Gemma 4 E2B Instruct (default) and optional Gemma 4 E4B Instruct",
-          "Background network requests cancelled on app stop with foreground-only factual fallback",
+          "Zero idle background tracking while permitting active answer lookups and model downloads/loading in background",
           "Offline PDF, DOCX, XLSX, PPTX, TXT, and CSV document RAG with ML Kit OCR",
           "15 built-in offline AI tools including coding, math, translation, writing, and study",
           "Adaptive Android phone and tablet layout with 7-day configurable auto-delete"
@@ -257,11 +257,11 @@
           <span class="pill">v1.5.4 · Assistant: Seetal</span>
           <span class="pill pill-muted">Android AI Assistant</span>
           <span class="pill pill-muted">Gemma 4 E2B &amp; E4B Instruct</span>
-          <span class="pill pill-muted">Foreground-Only Fallback</span>
+          <span class="pill pill-muted">On-Demand Fallback</span>
         </div>
         <h1 id="hero-heading">Personal AI Android app for phones &amp; tablets.</h1>
         <p class="hero-subtitle">
-          The <strong>Personal AI Android app</strong> (assistant name: <strong>Seetal</strong>) is a private <strong>AI assistant for Android phones and Android tablets</strong> powered by <strong>Gemma 4 E2B Instruct</strong> as its default on-device language model and <strong>Gemma 4 E4B Instruct</strong> as an optional switchable upgrade. Chat offline with AI without internet after model setup, analyze PDFs and photos locally, use 15 built-in tools, or enable optional foreground-only online fallback.
+          The <strong>Personal AI Android app</strong> (assistant name: <strong>Seetal</strong>) is a private <strong>AI assistant for Android phones and Android tablets</strong> powered by <strong>Gemma 4 E2B Instruct</strong> as its default on-device language model and <strong>Gemma 4 E4B Instruct</strong> as an optional switchable upgrade. Chat offline with AI without internet after model setup, analyze PDFs and photos locally, use 15 built-in tools, or enable optional on-demand online fallback.
         </p>
 
         <div class="hero-cta">
@@ -337,7 +337,7 @@
         </article>
         <article class="card">
           <h3>Controlled Connectivity</h3>
-          <p>Model downloads pause and active fallback lookups cancel the moment Android enters <code>onStop()</code>, resuming paused transfers only when you reopen the app (<code>onStart()</code>). Foreground-only <em>Online Quick Facts</em> and opt-in Gmail access remain individually controllable in Settings.</p>
+          <p>Zero idle background polling or telemetry runs when you are not interacting with an answer or model transfer. Active answer lookups and AI model downloads/loading can continue smoothly in the background, while optional Gmail actions stay interactive.</p>
           <p>Inspect endpoints, OS backup behavior, and cleanup controls in <a href="./privacy/" class="inline-link">Privacy &amp; Data Handling</a>.</p>
         </article>
       </div>
@@ -356,12 +356,12 @@
           <p>Read and query PDF, DOCX, XLSX, PPTX, TXT, and CSV files locally, run ML Kit OCR on photos and scanned PDFs, and use 15 offline AI tools for coding, math, writing, and Hinglish/English translation. <a href="./features/" class="inline-link">See all features</a>.</p>
         </article>
         <article class="card">
-          <h3>Foreground-Only Online Fallback</h3>
-          <p>Answers offline first. Only while open in the foreground and when enabled, fetches small compressed JSON snippets (&lt;1–24 KB) from Open-Meteo, Wikipedia, or DuckDuckGo when local answers need live facts.</p>
+          <h3>On-Demand Online Fallback</h3>
+          <p>Answers offline first. When enabled and local answers need live weather or current facts, fetches small compressed JSON snippets (&lt;1–24 KB) from Open-Meteo, Wikipedia, or DuckDuckGo.</p>
         </article>
         <article class="card">
-          <h3>Paused Background Networking</h3>
-          <p>When the Android activity stops (<code>onStop()</code>), active HTTP knowledge lookups cancel and Hugging Face downloads pause automatically, auto-resuming via <code>.part</code> HTTP Range when you return (<code>onStart()</code>). <a href="./privacy/" class="inline-link">Review data handling</a>.</p>
+          <h3>Background Answers &amp; Model Downloads</h3>
+          <p>Switching apps or locking your screen while Seetal is answering a question or downloading/loading a Gemma 4 model lets active tasks finish in the background, with <code>.part</code> HTTP Range resume if interrupted. <a href="./privacy/" class="inline-link">Review data handling</a>.</p>
         </article>
       </div>
 
@@ -467,7 +467,7 @@
       <div class="grid grid-3">
         <article class="card">
           <h3><a href="./features/" class="card-heading-link">Features &amp; Capabilities</a></h3>
-          <p>How on-device AI works, offline document RAG, Vision/OCR, 15 AI tools, context memory, and foreground online fallback.</p>
+          <p>How on-device AI works, offline document RAG, Vision/OCR, 15 AI tools, context memory, and minimal online fallback.</p>
         </article>
         <article class="card">
           <h3><a href="./install/" class="card-heading-link">Android Installation Guide</a></h3>
@@ -483,7 +483,7 @@
         </article>
         <article class="card">
           <h3><a href="./faq/" class="card-heading-link">Frequently Asked Questions</a></h3>
-          <p>Direct answers on offline chat, on-device AI, document Q&amp;A, Hinglish context, and foreground fallback.</p>
+          <p>Direct answers on offline chat, on-device AI, document Q&amp;A, Hinglish context, and minimal online fallback.</p>
         </article>
         <article class="card">
           <h3><a href="./troubleshooting/" class="card-heading-link">Troubleshooting</a></h3>
@@ -491,7 +491,7 @@
         </article>
         <article class="card">
           <h3><a href="./privacy/" class="card-heading-link">Privacy &amp; Data Handling</a></h3>
-          <p>Source-verified breakdown of local storage, foreground online fallback endpoints, Gmail OAuth, and cleanup controls.</p>
+          <p>Source-verified breakdown of local storage, minimal online fallback endpoints, Gmail OAuth, and cleanup controls.</p>
         </article>
         <article class="card">
           <h3><a href="./changelog/" class="card-heading-link">Release Notes &amp; Checksums</a></h3>

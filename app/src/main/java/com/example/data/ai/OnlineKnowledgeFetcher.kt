@@ -23,12 +23,12 @@ data class OnlineFactResult(
 )
 
 /**
- * Ultra-lightweight, foreground-only online factual & live-weather lookup using free,
- * no-key Wikipedia, DuckDuckGo Instant Answer, and Open-Meteo JSON endpoints.
+ * Ultra-lightweight online factual & live-weather lookup using free, no-key Wikipedia,
+ * DuckDuckGo Instant Answer, and Open-Meteo JSON endpoints.
  *
  * Strict privacy & data minimization guarantees:
- * - Never executes when `isAppInForeground` is false (strictly 0 bytes background traffic).
- * - Immediately aborts any in-flight OkHttp call when [cancelActiveRequests] is called on app stop.
+ * - Zero idle background polling or telemetry; network is only used during active answers.
+ * - Allows active answer lookups to complete cleanly even if the user backgrounds the app mid-answer.
  * - Reads at most 24 KB compressed JSON per call with tight 2–3.5s timeouts.
  * - Never loads images, ads, trackers, or HTML pages.
  * - Keeps a 30-entry / 30-minute in-memory LRU cache so repeated questions use 0 bytes.
@@ -50,6 +50,7 @@ object OnlineKnowledgeFetcher {
   }
 
   private val foregroundAllowed = AtomicBoolean(true)
+  private val allowBackgroundDuringActiveAnswer = AtomicBoolean(true)
   private val activeCalls = CopyOnWriteArraySet<Call>()
   private val totalSessionBytes = AtomicLong(0L)
 
@@ -65,9 +66,16 @@ object OnlineKnowledgeFetcher {
       .build()
   }
 
+  fun setBackgroundAllowedDuringActiveAnswer(allowed: Boolean) {
+    allowBackgroundDuringActiveAnswer.set(allowed)
+    if (!allowed && !foregroundAllowed.get()) {
+      cancelActiveRequests()
+    }
+  }
+
   fun setForegroundAllowed(allowed: Boolean) {
     foregroundAllowed.set(allowed)
-    if (!allowed) {
+    if (!allowed && !allowBackgroundDuringActiveAnswer.get()) {
       cancelActiveRequests()
     }
   }
@@ -248,13 +256,24 @@ object OnlineKnowledgeFetcher {
     return (titleMatches >= 1 && matchRatio >= 0.5) || matchRatio >= 0.75
   }
 
+  private fun isNetworkExecutionPermitted(allowBackgroundDuringAnswer: Boolean): Boolean =
+    foregroundAllowed.get() || allowBackgroundDuringAnswer
+
+  internal fun isFetchPermittedForTesting(
+    isAppInForeground: Boolean = true,
+    isOnline: Boolean = true,
+    allowBackgroundDuringAnswer: Boolean = allowBackgroundDuringActiveAnswer.get(),
+  ): Boolean = isOnline && (allowBackgroundDuringAnswer || (isAppInForeground && foregroundAllowed.get()))
+
   suspend fun fetchQuickFact(
     rawPrompt: String,
-    isAppInForeground: Boolean,
+    isAppInForeground: Boolean = true,
     isOnline: Boolean,
     preferHindi: Boolean = false,
+    allowBackgroundDuringAnswer: Boolean = allowBackgroundDuringActiveAnswer.get(),
   ): OnlineFactResult? {
-    if (!isAppInForeground || !foregroundAllowed.get() || !isOnline) return null
+    val canFetch = isOnline && (allowBackgroundDuringAnswer || (isAppInForeground && foregroundAllowed.get()))
+    if (!canFetch) return null
 
     // Dedicated ultra-tiny Open-Meteo path for weather/temperature questions (< 1 KB total JSON)
     val weatherCity = extractWeatherCity(rawPrompt)
@@ -271,18 +290,18 @@ object OnlineKnowledgeFetcher {
     }
 
     val result = withContext(Dispatchers.IO) {
-      if (!foregroundAllowed.get()) return@withContext null
+      if (!allowBackgroundDuringAnswer && !foregroundAllowed.get()) return@withContext null
       if (weatherCity != null) {
-        fetchCompactWeather(weatherCity)
+        fetchCompactWeather(weatherCity, allowBackgroundDuringAnswer)
       } else {
         val lang = if (preferHindi) "hi" else "en"
-        fetchFromWikipedia(query, lang, rawPrompt)
-          ?: (if (preferHindi) fetchFromWikipedia(query, "en", rawPrompt) else null)
-          ?: fetchFromDuckDuckGo(query, rawPrompt)
+        fetchFromWikipedia(query, lang, rawPrompt, allowBackgroundDuringAnswer)
+          ?: (if (preferHindi) fetchFromWikipedia(query, "en", rawPrompt, allowBackgroundDuringAnswer) else null)
+          ?: fetchFromDuckDuckGo(query, rawPrompt, allowBackgroundDuringAnswer)
       }
     }
 
-    if (foregroundAllowed.get() && result != null) {
+    if (result != null && isNetworkExecutionPermitted(allowBackgroundDuringAnswer)) {
       synchronized(cacheLock) {
         cache[cacheKey] = CachedEntry(result = result, storedAtMs = now)
       }
@@ -290,11 +309,14 @@ object OnlineKnowledgeFetcher {
     return result
   }
 
-  private fun fetchCompactWeather(cityQuery: String): OnlineFactResult? {
+  private fun fetchCompactWeather(
+    cityQuery: String,
+    allowBackgroundDuringAnswer: Boolean,
+  ): OnlineFactResult? {
     return runCatching {
       val encoded = URLEncoder.encode(cityQuery, "UTF-8")
       val geoUrl = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&language=en&format=json"
-      val geoJson = executeBoundedGet(geoUrl) ?: return null
+      val geoJson = executeBoundedGet(geoUrl, allowBackgroundDuringAnswer) ?: return null
       val place = parseOpenMeteoGeocode(geoJson) ?: return null
       val (lat, lon, displayName) = place
 
@@ -302,7 +324,7 @@ object OnlineKnowledgeFetcher {
         "?latitude=$lat&longitude=$lon" +
         "&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code" +
         "&timezone=auto"
-      val wxJson = executeBoundedGet(wxUrl) ?: return null
+      val wxJson = executeBoundedGet(wxUrl, allowBackgroundDuringAnswer) ?: return null
       parseOpenMeteoWeather(wxJson, displayName)
     }.getOrNull()
   }
@@ -363,14 +385,19 @@ object OnlineKnowledgeFetcher {
     else -> "Live reading"
   }
 
-  private fun fetchFromWikipedia(query: String, lang: String, rawPrompt: String): OnlineFactResult? {
+  private fun fetchFromWikipedia(
+    query: String,
+    lang: String,
+    rawPrompt: String,
+    allowBackgroundDuringAnswer: Boolean,
+  ): OnlineFactResult? {
     return runCatching {
       val encoded = URLEncoder.encode(query, "UTF-8")
       val url = "https://$lang.wikipedia.org/w/api.php" +
         "?action=query&generator=search&gsrsearch=$encoded&gsrlimit=2" +
         "&prop=extracts&exintro=1&explaintext=1&exchars=650" +
         "&format=json&formatversion=2"
-      val jsonText = executeBoundedGet(url) ?: return null
+      val jsonText = executeBoundedGet(url, allowBackgroundDuringAnswer) ?: return null
       parseWikipediaExtract(jsonText, lang, query = query, rawPrompt = rawPrompt)
     }.getOrNull()
   }
@@ -413,11 +440,15 @@ object OnlineKnowledgeFetcher {
     return null
   }
 
-  private fun fetchFromDuckDuckGo(query: String, rawPrompt: String): OnlineFactResult? {
+  private fun fetchFromDuckDuckGo(
+    query: String,
+    rawPrompt: String,
+    allowBackgroundDuringAnswer: Boolean,
+  ): OnlineFactResult? {
     return runCatching {
       val encoded = URLEncoder.encode(query, "UTF-8")
       val url = "https://api.duckduckgo.com/?q=$encoded&format=json&no_html=1&skip_disambig=1"
-      val jsonText = executeBoundedGet(url) ?: return null
+      val jsonText = executeBoundedGet(url, allowBackgroundDuringAnswer) ?: return null
       parseDuckDuckGoJson(jsonText, query = query, rawPrompt = rawPrompt)
     }.getOrNull()
   }
@@ -452,8 +483,8 @@ object OnlineKnowledgeFetcher {
     )
   }
 
-  private fun executeBoundedGet(url: String): String? {
-    if (!foregroundAllowed.get()) return null
+  private fun executeBoundedGet(url: String, allowBackgroundDuringAnswer: Boolean): String? {
+    if (!isNetworkExecutionPermitted(allowBackgroundDuringAnswer)) return null
     val request = Request.Builder()
       .url(url)
       .header("User-Agent", USER_AGENT)
@@ -465,13 +496,13 @@ object OnlineKnowledgeFetcher {
     activeCalls.add(call)
     try {
       call.execute().use { response ->
-        if (!response.isSuccessful || !foregroundAllowed.get()) return null
+        if (!response.isSuccessful || !isNetworkExecutionPermitted(allowBackgroundDuringAnswer)) return null
         val body = response.body ?: return null
         val stream = body.byteStream()
         val buffer = ByteArray(4096)
         val out = java.io.ByteArrayOutputStream()
         var total = 0
-        while (total < MAX_RESPONSE_BYTES && foregroundAllowed.get()) {
+        while (total < MAX_RESPONSE_BYTES && isNetworkExecutionPermitted(allowBackgroundDuringAnswer)) {
           val toRead = minOf(buffer.size, MAX_RESPONSE_BYTES - total)
           val read = stream.read(buffer, 0, toRead)
           if (read <= 0) break
@@ -481,7 +512,11 @@ object OnlineKnowledgeFetcher {
         if (total > 0) {
           _sessionBytesUsed.value = totalSessionBytes.addAndGet(total.toLong())
         }
-        return if (foregroundAllowed.get()) out.toString(Charsets.UTF_8.name()) else null
+        return if (isNetworkExecutionPermitted(allowBackgroundDuringAnswer)) {
+          out.toString(Charsets.UTF_8.name())
+        } else {
+          null
+        }
       }
     } finally {
       activeCalls.remove(call)

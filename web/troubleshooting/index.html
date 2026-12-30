@@ -203,7 +203,7 @@
         </article>
         <article class="card">
           <h3>Model Download Paused or Failed</h3>
-          <p>Because background networking stops on <code>onStop()</code>, switching away pauses the Hugging Face download automatically. Keep Personal AI open in the foreground on Wi-Fi so <code>onStart()</code> resumes the <code>.part</code> file via HTTP Range. If a finished file fails the <code>0.88–1.15</code> size ratio check and shows <em>Corrupted</em>, delete it in <strong>AI Models</strong> and re-download.</p>
+          <p>Active Hugging Face downloads and model loading can continue in the background if you switch apps, though Wi-Fi drops, OS background limits, or manual pauses save a <code>.part</code> file that resumes cleanly via HTTP Range when reopened (<code>onStart()</code>). If a finished file fails the <code>0.88–1.15</code> size ratio check and shows <em>Corrupted</em>, delete it in <strong>AI Models</strong> and re-download.</p>
         </article>
         <article class="card">
           <h3>"Unsupported Device" for Gemma 4</h3>
