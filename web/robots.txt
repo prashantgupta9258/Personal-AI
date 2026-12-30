@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /downloads/
+
+Sitemap: https://personal-ai-nu-five.vercel.app/sitemap.xml

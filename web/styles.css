@@ -28,12 +28,51 @@ html, body {
   scroll-behavior: smooth;
 }
 
+body {
+  overflow-x: clip;
+}
+
 code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   background: var(--bg-tinted);
   padding: 2px 6px;
   border-radius: 6px;
   font-size: 0.9em;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 100;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--primary);
+  color: var(--primary-fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  left: 12px;
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* Header */
@@ -116,6 +155,7 @@ code {
   display: grid;
   place-items: center;
   cursor: pointer;
+  touch-action: manipulation;
   transition: background 0.15s ease;
 }
 
@@ -143,6 +183,7 @@ code {
   gap: 8px;
   text-decoration: none;
   cursor: pointer;
+  touch-action: manipulation;
   transition: transform 0.12s ease, opacity 0.15s ease, background 0.15s ease;
 }
 
@@ -177,9 +218,9 @@ code {
 }
 
 .btn-compact {
-  min-height: 42px;
-  padding: 0 14px;
-  font-size: 0.85rem;
+  min-height: 48px;
+  padding: 0 16px;
+  font-size: 0.88rem;
 }
 
 .btn-lg {
@@ -240,15 +281,24 @@ code {
   gap: 8px;
 }
 
-.drawer-download-card h3 {
+.drawer-download-card h3,
+.drawer-card-title {
   margin: 2px 0 0;
   font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text);
 }
 
 .drawer-download-card p {
   margin: 0 0 4px;
   font-size: 0.82rem;
   color: var(--text-muted);
+}
+
+.drawer-download-card .drawer-card-title {
+  margin: 2px 0 0;
+  font-size: 1.05rem;
+  color: var(--text);
 }
 
 .badge-chip {
@@ -277,10 +327,16 @@ code {
   color: var(--text);
   text-decoration: none;
   font-weight: 500;
+  touch-action: manipulation;
 }
 
-.drawer-link:hover {
+.drawer-link:hover,
+.drawer-link[aria-current="page"] {
   background: var(--bg-tinted);
+}
+
+.drawer-link[aria-current="page"] {
+  font-weight: 600;
 }
 
 .drawer-link svg {
@@ -366,6 +422,8 @@ code {
   max-width: 1080px;
   margin: 0 auto;
   padding: 40px 20px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 360px;
 }
 
 .section-tinted {
@@ -413,6 +471,16 @@ code {
   margin: 0;
   color: var(--text-muted);
   font-size: 0.94rem;
+}
+
+.card p + p,
+.card .clean-list,
+.card .steps {
+  margin-top: 10px;
+}
+
+.card .steps {
+  margin-bottom: 0;
 }
 
 .req-table-wrap {
@@ -475,6 +543,73 @@ code {
   gap: 12px;
 }
 
+.breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+
+.breadcrumbs a {
+  color: var(--accent-fg);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.breadcrumbs a:hover {
+  text-decoration: underline;
+}
+
+.inline-link {
+  color: var(--accent-fg);
+  font-weight: 600;
+  text-underline-offset: 2px;
+}
+
+.card-heading-link {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.card-heading-link:hover {
+  text-decoration: underline;
+}
+
+.clean-list {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--text-muted);
+  font-size: 0.94rem;
+}
+
+.clean-list strong {
+  color: var(--text);
+}
+
+.mt-20 {
+  margin-top: 20px;
+}
+
+.mt-8 {
+  margin-top: 8px;
+}
+
+.mono-break {
+  font-size: 0.82rem;
+  word-break: break-all;
+}
+
+.section-link-note {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
 .footer {
   max-width: 1080px;
   margin: 0 auto;
@@ -482,6 +617,26 @@ code {
   text-align: center;
   font-size: 0.85rem;
   color: var(--text-muted);
+}
+
+.footer-nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 18px;
+  margin-bottom: 12px;
+}
+
+.footer-nav a {
+  color: var(--text-muted);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.footer-nav a:hover,
+.footer-nav a[aria-current="page"] {
+  color: var(--text);
+  text-decoration: underline;
 }
 
 /* Modal */
@@ -509,8 +664,12 @@ code {
   box-shadow: var(--shadow);
 }
 
-.modal-card h3 {
+.modal-card h3,
+.modal-card .modal-title {
   margin: 0 0 10px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text);
 }
 
 .modal-card p {
@@ -591,5 +750,16 @@ code {
   }
   .req-table th {
     width: 38%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html, body {
+    scroll-behavior: auto;
+  }
+  .btn,
+  .icon-btn,
+  .drawer {
+    transition: none;
   }
 }

@@ -27,14 +27,25 @@
     return mb >= 10 ? Math.round(mb) + " MB" : mb.toFixed(1) + " MB";
   }
 
+  function resolvePortalBasePrefix() {
+    var manifestLink = document.querySelector("link[rel='manifest']");
+    var href = manifestLink ? manifestLink.getAttribute("href") || "" : "";
+    if (href.indexOf("../") === 0) return "../";
+    return "./";
+  }
+
+  const basePrefix = resolvePortalBasePrefix();
   const repo = resolveGitHubRepo();
   const apkFileName = cfg.apkFileName || "personal-ai.apk";
   const releasesPageUrl = "https://github.com/" + repo + "/releases";
   const releaseApkUrl =
     (cfg.releaseApkUrl || "").trim() ||
     "https://github.com/" + repo + "/releases/latest/download/" + apkFileName;
-  const rawApkUrl = (cfg.customApkDownloadUrl || "").trim() || "./downloads/" + apkFileName;
-  const apkUrl = toAbsoluteUrl(rawApkUrl);
+  let configuredApkUrl = (cfg.customApkDownloadUrl || "").trim() || "./downloads/" + apkFileName;
+  if (configuredApkUrl.indexOf("./") === 0) {
+    configuredApkUrl = basePrefix + configuredApkUrl.slice(2);
+  }
+  const apkUrl = toAbsoluteUrl(configuredApkUrl);
 
   // State of hosted APK verification: "unknown" | "ok" | "missing"
   let apkState = "unknown";
@@ -56,18 +67,10 @@
   if (heroMeta) {
     heroMeta.textContent =
       (cfg.minAndroid || "Android 7.0+ (API 24)") +
-      " · ARM64 + ARMv7 · " +
+      " · 64-bit ARM required for Gemma 4 · " +
       (cfg.minRam || "6 GB+ RAM") +
       " · " +
       (cfg.apkSizeLabel || "~60 MB APK (+2.3 GB model)");
-  }
-
-  const footerText = document.querySelector(".footer p");
-  if (footerText && cfg.version) {
-    footerText.textContent =
-      "Personal AI (Seetal v" +
-      cfg.version +
-      ") · Gemma 4 E2B / E4B Instruct · Updated for Mobile, Tablet, GitHub & Vercel";
   }
 
   const statusNote = document.getElementById("downloadStatusNote");
@@ -93,10 +96,60 @@
     }
   });
 
+  const PROBE_CACHE_KEY = "personal_ai_apk_probe_" + (cfg.version || "1.5.4");
+  const PROBE_TTL_MS = 10 * 60 * 1000;
+
+  function applyDetectedApkLabels(sizeLabel) {
+    if (!sizeLabel) return;
+    detectedSizeLabel = sizeLabel;
+    const sectionBtn = document.getElementById("sectionDownloadLink");
+    if (sectionBtn && sectionBtn.textContent.indexOf("~60 MB") !== -1) {
+      sectionBtn.textContent = "Download APK Now (" + detectedSizeLabel + ")";
+    }
+    if (drawerMeta) {
+      drawerMeta.textContent =
+        detectedSizeLabel +
+        " APK (arm64-v8a + armeabi-v7a) · +2.3 GB Gemma 4 E2B Instruct · " +
+        (cfg.minAndroid || "Android 7.0+");
+    }
+  }
+
+  function readCachedApkProbe() {
+    try {
+      const raw = window.sessionStorage.getItem(PROBE_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.url === apkUrl && Date.now() - parsed.ts < PROBE_TTL_MS) {
+        return parsed;
+      }
+    } catch (_err) {
+      // Ignore storage restriction errors (e.g. private browsing).
+    }
+    return null;
+  }
+
+  function writeCachedApkProbe(sizeLabel) {
+    try {
+      window.sessionStorage.setItem(
+        PROBE_CACHE_KEY,
+        JSON.stringify({ url: apkUrl, sizeLabel: sizeLabel || "", ts: Date.now() })
+      );
+    } catch (_err) {
+      // Ignore storage quota or private mode errors.
+    }
+  }
+
   // Non-blocking HEAD check on HTTP(S) hosts so users immediately see if a deployment
   // is missing downloads/personal-ai.apk or mistakenly returning HTML instead of an APK.
   function verifyHostedApk() {
     if (!/^https?:$/i.test(window.location.protocol)) return Promise.resolve();
+    const cached = readCachedApkProbe();
+    if (cached) {
+      apkState = "ok";
+      apkFailureReason = "";
+      applyDetectedApkLabels(cached.sizeLabel);
+      return Promise.resolve();
+    }
     return fetch(apkUrl, { method: "HEAD", cache: "no-store" })
       .then(function (res) {
         if (!res.ok) {
@@ -142,19 +195,9 @@
         }
         apkState = "ok";
         apkFailureReason = "";
-        if (contentLength > 0) {
-          detectedSizeLabel = formatMb(contentLength);
-          const sectionBtn = document.getElementById("sectionDownloadLink");
-          if (sectionBtn) {
-            sectionBtn.textContent = "Download APK Now (" + detectedSizeLabel + ")";
-          }
-          if (drawerMeta) {
-            drawerMeta.textContent =
-              detectedSizeLabel +
-              " APK (arm64-v8a + armeabi-v7a) · +2.3 GB Gemma 4 E2B Instruct · " +
-              (cfg.minAndroid || "Android 7.0+");
-          }
-        }
+        const label = contentLength > 0 ? formatMb(contentLength) : "";
+        applyDetectedApkLabels(label);
+        writeCachedApkProbe(label);
       })
       .catch(function () {
         // Ignore network/CORS errors during passive probe so normal <a> downloads still work.
@@ -167,12 +210,28 @@
   const openBtn = document.getElementById("menuOpenBtn");
   const closeBtn = document.getElementById("menuCloseBtn");
 
+  let lastTriggerEl = null;
+
   function setDrawerOpen(open) {
     if (!drawer || !backdrop || !openBtn) return;
+    if (open) {
+      lastTriggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : openBtn;
+    }
     drawer.classList.toggle("open", open);
     drawer.setAttribute("aria-hidden", String(!open));
+    drawer.inert = !open;
     openBtn.setAttribute("aria-expanded", String(open));
     backdrop.hidden = !open;
+    if (open && closeBtn) {
+      closeBtn.focus();
+    } else if (!open && lastTriggerEl && !modalOpen()) {
+      lastTriggerEl.focus();
+      lastTriggerEl = null;
+    }
+  }
+
+  function modalOpen() {
+    return Boolean(modal && !modal.hidden);
   }
 
   if (openBtn) openBtn.addEventListener("click", function () { setDrawerOpen(true); });
@@ -192,8 +251,15 @@
   const modalCloseBtn = document.getElementById("modalCloseBtn");
 
   function showDownloadModal(mode) {
-    setDrawerOpen(false);
+    if (drawer && drawer.classList.contains("open")) {
+      drawer.classList.remove("open");
+      drawer.setAttribute("aria-hidden", "true");
+      drawer.inert = true;
+      if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+      if (backdrop) backdrop.hidden = true;
+    }
     if (!modal || !modalDirectLink) return;
+    lastTriggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const sizeText = detectedSizeLabel || "~60 MB";
 
     if (mode === "missing") {
@@ -225,10 +291,18 @@
       if (modalReleasesLink) modalReleasesLink.href = releasesPageUrl;
     }
     modal.hidden = false;
+    modal.inert = false;
+    if (modalCloseBtn) modalCloseBtn.focus();
   }
 
   function closeDownloadModal() {
-    if (modal) modal.hidden = true;
+    if (!modal) return;
+    modal.hidden = true;
+    modal.inert = true;
+    if (lastTriggerEl) {
+      lastTriggerEl.focus();
+      lastTriggerEl = null;
+    }
   }
 
   document.querySelectorAll("[data-action='download-apk']").forEach(function (el) {
@@ -259,5 +333,17 @@
     }
   });
 
-  verifyHostedApk();
+  function scheduleApkProbe() {
+    if ("requestIdleCallback" in window) {
+      window.requestIdleCallback(verifyHostedApk, { timeout: 2000 });
+    } else {
+      setTimeout(verifyHostedApk, 400);
+    }
+  }
+
+  if (document.readyState === "complete") {
+    scheduleApkProbe();
+  } else {
+    window.addEventListener("load", scheduleApkProbe, { once: true });
+  }
 })();

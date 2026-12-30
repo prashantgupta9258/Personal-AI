@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0F172A" />
+  <meta http-equiv="content-language" content="en" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <title>Personal AI Frequently Asked Questions | Android Guide</title>
+  <meta name="description" content="Read Personal AI Frequently Asked Questions (20 answers): using Seetal as an offline Android chatbot, Gemma 4 E2B &amp; E4B RAM, PDF OCR, and APK setup." />
+  <link rel="canonical" href="https://personal-ai-nu-five.vercel.app/faq/" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Personal AI (Seetal)" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:url" content="https://personal-ai-nu-five.vercel.app/faq/" />
+  <meta property="og:title" content="Personal AI Frequently Asked Questions | Android Guide" />
+  <meta property="og:description" content="Read Personal AI Frequently Asked Questions (20 answers): using Seetal as an offline Android chatbot, Gemma 4 E2B &amp; E4B RAM, PDF OCR, and APK setup." />
+  <meta property="og:image" content="https://personal-ai-nu-five.vercel.app/assets/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Personal AI Android frequently asked questions" />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Personal AI Frequently Asked Questions | Android Guide" />
+  <meta name="twitter:description" content="Read Personal AI Frequently Asked Questions (20 answers): using Seetal as an offline Android chatbot, Gemma 4 E2B &amp; E4B RAM, PDF OCR, and APK setup." />
+  <meta name="twitter:image" content="https://personal-ai-nu-five.vercel.app/assets/og-image.png" />
+  <meta name="twitter:image:alt" content="Personal AI Android frequently asked questions" />
+
+  <link rel="manifest" href="../site.webmanifest" />
+  <link rel="icon" href="../favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="64x64" href="../assets/favicon.png" />
+  <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png" />
+  <link rel="preload" href="../styles.css?v=1.5.4" as="style" />
+  <link rel="stylesheet" href="../styles.css?v=1.5.4" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "FAQPage",
+        "@id": "https://personal-ai-nu-five.vercel.app/faq/#faqpage",
+        "url": "https://personal-ai-nu-five.vercel.app/faq/",
+        "name": "Personal AI Frequently Asked Questions | Android Guide",
+        "isPartOf": { "@id": "https://personal-ai-nu-five.vercel.app/#website" },
+        "about": { "@id": "https://personal-ai-nu-five.vercel.app/#app" },
+        "dateModified": "2026-12-30",
+        "inLanguage": "en",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is Personal AI for Android?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Personal AI (assistant name: Seetal) is an offline-first Android AI assistant built in Kotlin and Jetpack Compose for Android phones and tablets. It runs local Gemma 4 models through Google AI Edge LiteRT-LM 0.21.0 along with 15 built-in tools, PDF and Office document Q&A, image OCR, and optional foreground-only factual fallback."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does Personal AI work offline?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. After the initial Gemma 4 model download completes, chatting, coding help, math and science solvers, document retrieval, and ML Kit Latin OCR run locally on your Android device without requiring an internet connection."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which AI model does Personal AI use?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Personal AI uses Gemma 4 E2B Instruct by default and lets you switch to Gemma 4 E4B Instruct as an optional upgrade. Both are ungated Apache 2.0 Mobile Mix quantized .litertlm packages from litert-community on Hugging Face."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What is Gemma 4 E2B Instruct?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Gemma 4 E2B Instruct is Personal AI's default auto-downloaded Vision and Text model stored as gemma-4-E2B-it.litertlm (2,481,831,936 bytes, ~2.3 GB). It balances memory efficiency and speed for everyday Android chat, translation, and document Q&A on 64-bit ARM devices."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I switch to Gemma 4 E4B?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Open Settings or AI Models inside Personal AI to download and activate Gemma 4 E4B Instruct (3,486,040,064 bytes, ~3.25 GB) when your 64-bit ARM device has 8 GB+ RAM (12 GB+ recommended) and ~4.0 GB free storage."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does Personal AI support Android tablets?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Its Jetpack Compose interface adapts automatically across phone and tablet screen widths, switching to a 3-column prompt layout at >=600 dp and a permanent navigation drawer on wide tablets at >=840 dp."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What is the minimum Android version?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "The minimum supported OS is Android 7.0 (API level 24), targeted up to Android API 37. Local Gemma 4 execution additionally requires a 64-bit ARM (arm64-v8a) processor."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How much RAM is recommended?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "8 GB RAM or higher is recommended for Gemma 4 E2B Instruct (with 5 GB catalog minimum and 6 GB+ practical Safe CPU support), while 12 GB RAM or higher is recommended for Gemma 4 E4B Instruct (with 7 GB catalog minimum and 8 GB+ practical)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How much storage is required?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Reserve roughly 3.0 GB of free internal storage for the ~60 MB APK, ~2.3 GB Gemma 4 E2B Instruct weights, and the 256 MB download safety buffer, or roughly 4.0 GB free if you install Gemma 4 E4B Instruct (~3.25 GB)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can Personal AI read PDF documents?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Personal AI parses PDF files (including scanned or mixed PDFs using ML Kit Latin OCR up to 40 pages) as well as DOCX, XLSX, PPTX, TXT, and CSV files locally, retrieving cited passages via hybrid BM25, character n-gram TF-IDF, and concept matching."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does Personal AI understand images?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. JPEG, PNG, and WEBP images can be analyzed locally using on-demand Gemma 4 multimodal Vision alongside bundled Google ML Kit Latin OCR for printed text extraction. Photos over 1.5 MB compress automatically for local storage efficiency."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does Personal AI use internet in the background?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. When Android calls MainActivity.onStop() as you minimize or leave the app, active OkHttp knowledge requests cancel immediately and active Hugging Face model downloads pause until you reopen Personal AI in the foreground."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What happens when online fallback is required?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "When Online Quick Facts is enabled in Settings, the app is in the foreground, and local inference needs current data such as weather or recent facts, OnlineKnowledgeFetcher strips filler, caps the query at 120 characters, and fetches <=24 KB HTTPS JSON from Open-Meteo (<1 KB), Wikipedia, or DuckDuckGo with a 30-minute in-memory cache."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I install the APK?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Download personal-ai.apk (~60 MB) in Chrome, enable Allow from this source (Install unknown apps) when prompted, tap Install, and open Personal AI on Wi-Fi with ~3.0 GB free space so Gemma 4 E2B Instruct downloads automatically."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I update Personal AI?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Check the latest version on the Changelog or GitHub Releases page, download the newer personal-ai.apk in Chrome, and install it over your existing app to keep your chats and downloaded Gemma 4 models. Uninstall the old build first only if Android reports a signing-key mismatch from switching release keys."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I fix APK parsing errors?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Re-download personal-ai.apk directly in Chrome (not inside WhatsApp or Telegram), verify the file reaches 62,537,267 bytes (~60 MB) with matching SHA-256 checksum, confirm your device runs Android 7.0+, and remove any differently signed previous build before reinstalling."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Why does the AI model require additional storage?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "The ~60 MB APK contains the Android interface, native LiteRT-LM runtime, and local tools, whereas the ~2.3 GB (E2B) or ~3.25 GB (E4B) .litertlm file stores quantized neural network weights downloaded once into app-private storage so inference runs offline without cloud servers."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What is the difference between offline AI and online AI?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Offline AI runs quantized weights locally on device RAM/CPU/GPU, keeping prompts and files private without needing cellular data at runtime while using gigabytes of local storage and device-dependent speed. Online AI sends prompts to remote data-center servers for live knowledge and high compute at the cost of continuous internet dependency and external data transmission."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can Personal AI work without an internet connection after model setup?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Once Gemma 4 E2B Instruct or Gemma 4 E4B Instruct is saved locally in files/models/, everyday chat, Hinglish/English tools, math/science solvers, document Q&A, and OCR work completely offline, needing connectivity only if you request live weather/web fallback or optional Gmail sync."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which devices are recommended for Gemma 4 E2B?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Any 64-bit ARM (arm64-v8a) Android 7.0+ phone or tablet with 8 GB+ RAM and ~3.0 GB free storage is recommended for smooth Gemma 4 E2B Instruct usage (devices with 6 GB RAM also run E2B via Safe CPU mode and capped 1,536-2,048 token context; OpenCL GPU activates at >=7.5 GB total RAM with >=2.8 GB free RAM)."
+            }
+          }
+        ]
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://personal-ai-nu-five.vercel.app/" },
+          { "@type": "ListItem", "position": 2, "name": "FAQ", "item": "https://personal-ai-nu-five.vercel.app/faq/" }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+
+  <header class="topbar" role="banner">
+    <div class="topbar-inner">
+      <button id="menuOpenBtn" class="icon-btn" type="button" aria-label="Open menu" aria-controls="navDrawer" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z"/></svg>
+      </button>
+
+      <a href="../" class="brand" aria-label="Personal AI Home">
+        <span class="brand-mark">
+          <picture>
+            <source type="image/avif" srcset="../assets/logo-72.avif 1x, ../assets/logo-144.avif 2x" />
+            <source type="image/webp" srcset="../assets/logo-72.webp 1x, ../assets/logo-144.webp 2x" />
+            <img src="../assets/logo-72.png" alt="Personal AI (Seetal) app logo" class="brand-logo" width="36" height="36" decoding="async" fetchpriority="high" />
+          </picture>
+        </span>
+        <span class="brand-text">
+          <strong>Personal AI</strong>
+          <small>Phones &amp; Tablets · Local AI</small>
+        </span>
+      </a>
+
+      <div class="topbar-actions">
+        <a id="headerDownloadBtn" class="btn btn-primary btn-compact" href="../downloads/personal-ai.apk?v=1.5.4" download="personal-ai.apk" data-action="download-apk">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.59l3.3-3.3 1.4 1.42L12 16.41l-4.7-4.7 1.4-1.42 3.3 3.3V3h2zM5 18h14v2H5v-2z"/></svg>
+          <span>Download App</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
+  <aside id="navDrawer" class="drawer" role="dialog" aria-modal="true" aria-label="Main Menu" aria-hidden="true" inert>
+    <div class="drawer-head">
+      <div class="brand">
+        <span class="brand-mark">
+          <picture>
+            <source type="image/avif" srcset="../assets/logo-72.avif 1x, ../assets/logo-144.avif 2x" />
+            <source type="image/webp" srcset="../assets/logo-72.webp 1x, ../assets/logo-144.webp 2x" />
+            <img src="../assets/logo-72.png" alt="" class="brand-logo" width="36" height="36" loading="lazy" decoding="async" />
+          </picture>
+        </span>
+        <span class="brand-text">
+          <strong>Personal AI</strong>
+          <small id="drawerVersionLabel">v1.5.4 · Seetal · Phone &amp; Tablet</small>
+        </span>
+      </div>
+      <button id="menuCloseBtn" class="icon-btn" type="button" aria-label="Close menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.3 5.71L12 12l6.3 6.29-1.41 1.42L10.59 13.4 4.29 19.71 2.88 18.3 9.17 12 2.88 5.71 4.29 4.29l6.3 6.3 6.29-6.3z"/></svg>
+      </button>
+    </div>
+
+    <div class="drawer-download-card">
+      <span class="badge-chip">Phone &amp; Tablet APK</span>
+      <p class="drawer-card-title">Download on Android</p>
+      <p id="drawerApkMeta">~60 MB APK (arm64-v8a + armeabi-v7a) · +2.3 GB Gemma 4 E2B Instruct · Android 7.0+</p>
+      <a class="btn btn-primary btn-full" href="../downloads/personal-ai.apk?v=1.5.4" download="personal-ai.apk" data-action="download-apk">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.59l3.3-3.3 1.4 1.42L12 16.41l-4.7-4.7 1.4-1.42 3.3 3.3V3h2zM5 18h14v2H5v-2z"/></svg>
+        <span>Download App (.apk)</span>
+      </a>
+    </div>
+
+    <nav class="drawer-nav" aria-label="Site navigation">
+      <a href="../" class="drawer-link" data-close-drawer>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
+        <span>Home &amp; APK Download</span>
+      </a>
+      <a href="../features/" class="drawer-link" data-close-drawer>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8 5.8 21.3l2.4-7.4L2 9.4h7.6L12 2z"/></svg>
+        <span>Features</span>
+      </a>
+      <a href="../install/" class="drawer-link" data-close-drawer>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+        <span>Installation Guide</span>
+      </a>
+      <a href="../requirements/" class="drawer-link" data-close-drawer>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 1H7a2 2 0 00-2 2v18a2 2 0 002 2h10a2 2 0 002-2V3a2 2 0 00-2-2zm0 18H7V5h10v14z"/></svg>
+        <span>Device Requirements</span>
+      </a>
+      <a href="../models/" class="drawer-link" data-close-drawer>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
+        <span>Gemma 4 AI Models</span>
+      </a>
+      <a href="../faq/" class="drawer-link" aria-current="page" data-close-drawer>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z"/></svg>
+        <span>FAQ</span>
+      </a>
+      <a href="../troubleshooting/" class="drawer-link" data-close-drawer>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z"/></svg>
+        <span>Troubleshooting</span>
+      </a>
+      <a href="../privacy/" class="drawer-link" data-close-drawer>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
+        <span>Privacy &amp; Data Handling</span>
+      </a>
+      <a href="../changelog/" class="drawer-link" data-close-drawer>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3a9 9 0 00-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0013 21a9 9 0 000-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>
+        <span>Release Notes (v1.5.4)</span>
+      </a>
+      <a id="drawerReleasesLink" href="https://github.com/prashantgupta9258/Personal-AI/releases" class="drawer-link" target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56v-2c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.18 1.18a11.08 11.08 0 015.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.58.23 2.75.11 3.04.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.13v3.16c0 .31.21.68.8.56A11.51 11.51 0 0023.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+        <span>GitHub Releases</span>
+      </a>
+    </nav>
+
+    <div class="drawer-footer">
+      <p>Personal AI (assistant name: Seetal) · Offline-first Android AI assistant for Android phones and tablets powered by Gemma 4 E2B Instruct and optional Gemma 4 E4B Instruct.</p>
+    </div>
+  </aside>
+
+  <main id="main-content" class="page">
+    <section class="hero" aria-labelledby="faq-page-title">
+      <div class="hero-content">
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <a href="../">Home</a>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">FAQ</span>
+        </nav>
+        <h1 id="faq-page-title">Personal AI Frequently Asked Questions</h1>
+        <p class="hero-subtitle">
+          Clear, source-verified <strong>Personal AI Frequently Asked Questions</strong> (20 answers) for <strong>Personal AI</strong> (assistant name: <strong>Seetal</strong>) covering using this <strong>offline Android chatbot</strong> without internet after setup, <strong>Gemma 4 E2B Instruct</strong> vs. <strong>Gemma 4 E4B Instruct</strong>, hardware requirements, PDF/image support, and APK updates.
+        </p>
+      </div>
+    </section>
+
+    <!-- Group 1: Overview & Offline Behavior -->
+    <section class="section" aria-labelledby="faq-overview-heading">
+      <h2 id="faq-overview-heading">Overview, Offline Mode &amp; AI Models</h2>
+      <div class="grid grid-features">
+        <article class="card">
+          <h3>Q1. What is Personal AI for Android?</h3>
+          <p><strong>Personal AI</strong> (assistant name: <strong>Seetal</strong>) is an offline-first Android AI assistant built in Kotlin and Jetpack Compose for Android phones and tablets. It executes local Gemma 4 models through Google AI Edge <code>LiteRT-LM 0.21.0</code> alongside 15 workspace tools, PDF/Office document Q&amp;A, and image OCR. <a href="../features/" class="inline-link">See full capabilities</a>.</p>
+        </article>
+        <article class="card">
+          <h3>Q2. Does Personal AI work offline?</h3>
+          <p>Yes. Once a local Gemma 4 model finishes downloading onto your phone or tablet, chatting, coding assistance, math/science solvers, document search, and ML Kit Latin OCR run directly on-device without cellular data or Wi-Fi.</p>
+        </article>
+        <article class="card">
+          <h3>Q3. Which AI model does Personal AI use?</h3>
+          <p>Personal AI uses <strong>Gemma 4 E2B Instruct</strong> as its default model and supports switching to <strong>Gemma 4 E4B Instruct</strong>. Both are ungated Apache 2.0 Mobile Mix (2/4/8-bit) <code>.litertlm</code> packages from <code>litert-community</code> on Hugging Face. <a href="../models/" class="inline-link">Compare both models</a>.</p>
+        </article>
+        <article class="card">
+          <h3>Q4. What is Gemma 4 E2B Instruct?</h3>
+          <p><strong>Gemma 4 E2B Instruct</strong> (<code>gemma-4-E2B-it.litertlm</code>, <code>2,481,831,936 bytes</code> / ~2.3 GB) is the default auto-downloaded Vision + Text model. It balances compact memory footprint and quick responses for everyday Android chat, Hinglish/English translation, and document Q&amp;A.</p>
+        </article>
+        <article class="card">
+          <h3>Q5. Can I switch to Gemma 4 E4B?</h3>
+          <p>Yes. Inside Personal AI, open <strong>Settings</strong> or <strong>AI Models</strong> to download and switch to <strong>Gemma 4 E4B Instruct</strong> (<code>gemma-4-E4B-it.litertlm</code>, ~3.25 GB) anytime if your 64-bit ARM device has 8 GB+ RAM (12 GB+ recommended) and ~4.0 GB free storage.</p>
+        </article>
+        <article class="card">
+          <h3>Q19. Can Personal AI work without an internet connection after model setup?</h3>
+          <p>Yes. After <code>gemma-4-E2B-it.litertlm</code> or <code>gemma-4-E4B-it.litertlm</code> is stored locally in <code>files/models/</code>, everyday chat, 15 workspace tools, document Q&amp;A, and OCR run offline. Connectivity is needed only for optional foreground fallback or optional Gmail sync.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Group 2: Offline AI vs Online AI Comparison -->
+    <section class="section section-tinted" aria-labelledby="faq-comparison-heading">
+      <h2 id="faq-comparison-heading">Q18. What is the difference between offline AI and online AI?</h2>
+      <p class="section-link-note">Offline AI runs model weights inside your phone's RAM and processor, whereas online AI sends prompts to remote servers. Personal AI combines offline-first inference with an optional foreground-only fallback.</p>
+      <div class="req-table-wrap mt-20">
+        <table class="req-table">
+          <caption class="sr-only">Comparison between offline on-device AI and online cloud AI</caption>
+          <thead>
+            <tr>
+              <th scope="col">Aspect</th>
+              <th scope="col">Offline On-Device AI (Default in Personal AI)</th>
+              <th scope="col">Online Cloud AI / Foreground Fallback</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Where Prompts Process</th>
+              <td>Locally on device CPU/GPU via <code>LiteRT-LM</code></td>
+              <td>Remote servers (or &le;24 KB HTTPS lookup in fallback)</td>
+            </tr>
+            <tr>
+              <th scope="row">Internet Requirement</th>
+              <td>None at runtime once ~2.3–3.25 GB model is saved</td>
+              <td>Requires active Wi-Fi or mobile data per query</td>
+            </tr>
+            <tr>
+              <th scope="row">Storage &amp; Hardware</th>
+              <td>Uses ~3.0–4.0 GB storage and 6–12 GB+ RAM</td>
+              <td>Minimal local storage; independent of phone RAM</td>
+            </tr>
+            <tr>
+              <th scope="row">Live Data &amp; Speed</th>
+              <td>Fixed pre-trained knowledge; speed depends on chipset</td>
+              <td>Accesses live weather and current web facts</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Group 3: Devices, RAM & Storage -->
+    <section class="section" aria-labelledby="faq-devices-heading">
+      <h2 id="faq-devices-heading">Android Devices, RAM &amp; Storage</h2>
+      <div class="grid grid-features">
+        <article class="card">
+          <h3>Q6. Does Personal AI support Android tablets?</h3>
+          <p>Yes. Its Jetpack Compose layout adapts automatically to larger displays, showing a 3-column prompt grid on medium tablets (&ge;600 dp) and a permanent navigation drawer on wide tablets (&ge;840 dp).</p>
+        </article>
+        <article class="card">
+          <h3>Q7. What is the minimum Android version?</h3>
+          <p>Personal AI requires <strong>Android 7.0 (API level 24)</strong> or newer (targeted up to API 37). Running local Gemma 4 models additionally requires a 64-bit ARM (<code>arm64-v8a</code>) processor.</p>
+        </article>
+        <article class="card">
+          <h3>Q8. How much RAM is recommended?</h3>
+          <p><strong>8 GB+ RAM</strong> is recommended for <strong>Gemma 4 E2B Instruct</strong> (5 GB catalog min / 6 GB+ practical via Safe CPU mode), and <strong>12 GB+ RAM</strong> is recommended for <strong>Gemma 4 E4B Instruct</strong> (7 GB catalog min / 8 GB+ practical). <a href="../requirements/" class="inline-link">See CPU/GPU RAM thresholds</a>.</p>
+        </article>
+        <article class="card">
+          <h3>Q9. How much storage is required?</h3>
+          <p>Keep at least <strong>~3.0 GB free internal storage</strong> for the ~60 MB APK, ~2.3 GB E2B model, and 256 MB download safety buffer, or <strong>~4.0 GB free</strong> if using E4B (~3.25 GB).</p>
+        </article>
+        <article class="card">
+          <h3>Q17. Why does the AI model require additional storage?</h3>
+          <p>The ~60 MB APK ships the Kotlin app, LiteRT-LM native libraries, and tools, while the ~2.3 GB or ~3.25 GB <code>.litertlm</code> file holds the quantized neural network weights saved once in app-private storage so your device can generate answers offline.</p>
+        </article>
+        <article class="card">
+          <h3>Q20. Which devices are recommended for Gemma 4 E2B?</h3>
+          <p>Any <strong>64-bit ARM (<code>arm64-v8a</code>)</strong> Android 7.0+ phone or tablet with <strong>8 GB+ RAM</strong> and ~3.0 GB free storage is recommended for E2B. Devices with ~6 GB RAM also run E2B in Safe CPU mode with a 1,536–2,048 token context cap, while OpenCL GPU requires &ge;7.5 GB total RAM and &ge;2.8 GB free RAM.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Group 4: Documents, Images & Network Privacy -->
+    <section class="section section-tinted" aria-labelledby="faq-docs-privacy-heading">
+      <h2 id="faq-docs-privacy-heading">Documents, Images &amp; Network Behavior</h2>
+      <div class="grid grid-features">
+        <article class="card">
+          <h3>Q10. Can Personal AI read PDF documents?</h3>
+          <p>Yes. It parses PDFs (including scanned PDFs via ML Kit Latin OCR up to 40 pages), DOCX, XLSX, PPTX, TXT, and CSV files locally into Room chunks, retrieving cited passages using BM25, character 3/4-gram TF-IDF, and bilingual concept matching. <a href="../features/" class="inline-link">How document RAG works</a>.</p>
+        </article>
+        <article class="card">
+          <h3>Q11. Does Personal AI understand images?</h3>
+          <p>Yes. Attach JPEG, PNG, or WEBP photos for local Gemma 4 multimodal Vision analysis and bundled ML Kit Latin OCR text extraction without uploading photos to cloud servers. Images over 1.5 MB compress automatically.</p>
+        </article>
+        <article class="card">
+          <h3>Q12. Does Personal AI use internet in the background?</h3>
+          <p>No. When Android calls <code>MainActivity.onStop()</code> as you switch apps or lock the screen, active OkHttp factual requests cancel immediately and Hugging Face model downloads pause until reopened in the foreground. <a href="../privacy/" class="inline-link">Review Privacy Audit</a>.</p>
+        </article>
+        <article class="card">
+          <h3>Q13. What happens when online fallback is required?</h3>
+          <p>If <em>Online Quick Facts</em> is enabled, the app is open in the foreground, and local output needs live weather or recent facts, <code>OnlineKnowledgeFetcher</code> strips conversational filler, caps the query at 120 characters, and fetches &le;24 KB HTTPS JSON from Open-Meteo (&lt;1 KB), Wikipedia, or DuckDuckGo with a 30-minute cache.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Group 5: Installation, Updates & Parse Fixes -->
+    <section class="section" aria-labelledby="faq-setup-heading">
+      <h2 id="faq-setup-heading">Installing, Updating &amp; Fixing APK Errors</h2>
+      <div class="grid grid-3">
+        <article class="card">
+          <h3>Q14. How do I install the APK?</h3>
+          <ol class="steps">
+            <li><strong>Download in Chrome:</strong><span>Tap <a href="../downloads/personal-ai.apk?v=1.5.4" download="personal-ai.apk" data-action="download-apk" class="inline-link">personal-ai.apk</a> (~60 MB) using Chrome.</span></li>
+            <li><strong>Enable Install unknown apps:</strong><span>Open the file and allow Chrome or Files to install apps when Android prompts.</span></li>
+            <li><strong>Finish model setup:</strong><span>Launch Personal AI on Wi-Fi with ~3.0 GB free storage to auto-download Gemma 4 E2B Instruct. <a href="../install/" class="inline-link">Full install guide</a>.</span></li>
+          </ol>
+        </article>
+        <article class="card">
+          <h3>Q15. How do I update Personal AI?</h3>
+          <ol class="steps">
+            <li><strong>Check latest version:</strong><span>Verify the current build on <a href="../changelog/" class="inline-link">Release Notes</a> (currently v1.5.4, Build 11).</span></li>
+            <li><strong>Download newer APK:</strong><span>Save the new <code>personal-ai.apk</code> in Chrome and tap Install over your existing copy to retain chats and downloaded models.</span></li>
+            <li><strong>Handle key changes:</strong><span>Only uninstall first (after exporting JSON if needed) if switching between differently signed builds.</span></li>
+          </ol>
+        </article>
+        <article class="card">
+          <h3>Q16. How do I fix APK parsing errors?</h3>
+          <ol class="steps">
+            <li><strong>Avoid in-app browsers:</strong><span>Download in Chrome instead of WhatsApp or Telegram viewers that truncate APKs.</span></li>
+            <li><strong>Verify size &amp; OS:</strong><span>Confirm the file is <code>62,537,267 bytes</code> (~60 MB) on Android 7.0+.</span></li>
+            <li><strong>Clear mismatched copies:</strong><span>Uninstall older differently signed builds, then check <a href="../troubleshooting/" class="inline-link">Troubleshooting</a> if errors persist.</span></li>
+          </ol>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer" role="contentinfo">
+    <nav class="footer-nav" aria-label="Footer navigation">
+      <a href="../">Home</a>
+      <a href="../features/">Features</a>
+      <a href="../install/">Install Guide</a>
+      <a href="../requirements/">Requirements</a>
+      <a href="../models/">AI Models</a>
+      <a href="../faq/" aria-current="page">FAQ</a>
+      <a href="../troubleshooting/">Troubleshooting</a>
+      <a href="../privacy/">Privacy</a>
+      <a href="../changelog/">Changelog</a>
+    </nav>
+    <p>Personal AI (Seetal v1.5.4) · Android AI Assistant for Phones &amp; Tablets · <a href="https://github.com/prashantgupta9258/Personal-AI" class="inline-link" target="_blank" rel="noopener noreferrer">Personal AI on GitHub</a> · Updated Dec 30, 2026</p>
+  </footer>
+
+  <div id="downloadModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="downloadModalTitle" hidden inert>
+    <div class="modal-card">
+      <p id="downloadModalTitle" class="modal-title">Downloading Personal AI (.apk)</p>
+      <p id="downloadModalBody">Your download (~60 MB Android Phone &amp; Tablet APK) has started. After it finishes, tap personal-ai.apk and allow "Install unknown apps" if asked.</p>
+      <p class="modal-hint">Tip: If download fails inside WhatsApp, Telegram, or an in-app browser, tap <strong>⋮ → Open in Chrome</strong>.</p>
+      <div class="modal-actions">
+        <a id="modalDirectLink" class="btn btn-primary" href="../downloads/personal-ai.apk?v=1.5.4" download="personal-ai.apk">Download Again</a>
+        <a id="modalReleasesLink" class="btn btn-secondary" href="https://github.com/prashantgupta9258/Personal-AI/releases" target="_blank" rel="noopener noreferrer">Open Releases</a>
+        <button id="modalCloseBtn" class="btn btn-secondary" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script defer src="../config.js?v=1.5.4"></script>
+  <script defer src="../app.js?v=1.5.4"></script>
+</body>
+</html>
