@@ -17,6 +17,7 @@
   <meta property="og:title" content="Android APK Installation Errors &amp; Fixes | Personal AI" />
   <meta property="og:description" content="Resolve Android APK installation errors, package parsing failures, low storage alerts, paused Gemma 4 downloads, and 32-bit device notices in Personal AI." />
   <meta property="og:image" content="https://personal-ai-nu-five.vercel.app/assets/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="Personal AI Android APK and model setup troubleshooting guide" />
@@ -194,15 +195,15 @@
       <div class="grid grid-features">
         <article class="card">
           <h3>"Unable to parse this APK file"</h3>
-          <p>Download <code>personal-ai.apk</code> in <strong>Chrome</strong> (not WhatsApp or Telegram in-app browsers) and verify the file size is <strong>~60 MB (62,537,267 bytes)</strong>. Ensure your device runs Android 7.0+ and uninstall any older copy signed with a different key first. Verify SHA-256: <code>0e36b933d52d0ed6138fa9c3dae91c647dd99bbd84d2117e49bc91c19fde4420</code>.</p>
+          <p>Download <code>personal-ai.apk</code> in <strong>Chrome</strong> (not WhatsApp or Telegram in-app browsers) and verify the file size is <strong>~60 MB (62,537,267 bytes)</strong>. Ensure your device runs Android 7.0+ and, if switching signing keys, export a JSON backup in Settings before uninstalling the older copy first. Verify SHA-256: <code>0e36b933d52d0ed6138fa9c3dae91c647dd99bbd84d2117e49bc91c19fde4420</code>.</p>
         </article>
         <article class="card">
           <h3>Insufficient Storage Errors</h3>
-          <p>Before downloading a model, Personal AI checks for remaining model bytes plus a <strong>256 MB safety margin</strong>. Free up at least ~3.0 GB for Gemma 4 E2B Instruct (~4.0 GB for Gemma 4 E4B Instruct), clear temporary caches in Storage Management, or keep 7-day auto-delete enabled.</p>
+          <p><code>DeviceCapabilityChecker</code> requires <code>256 MB</code> headroom before starter model setup, and <code>ModelDownloadManager</code> enforces a <code>128 MB</code> active download safety reserve beyond remaining bytes. Free up ~3.0 GB for Gemma 4 E2B Instruct (~4.0 GB for Gemma 4 E4B Instruct), clear caches in Storage Management, or keep 7-day auto-delete enabled.</p>
         </article>
         <article class="card">
           <h3>Model Download Paused or Failed</h3>
-          <p>Because background data is blocked on <code>onStop()</code>, switching away pauses the Hugging Face download automatically. Keep Personal AI open in the foreground on Wi-Fi to resume the <code>.part</code> file via HTTP Range. If a finished file reports <em>Corrupted</em>, delete it in <strong>AI Models</strong> and re-download.</p>
+          <p>Because background networking stops on <code>onStop()</code>, switching away pauses the Hugging Face download automatically. Keep Personal AI open in the foreground on Wi-Fi so <code>onStart()</code> resumes the <code>.part</code> file via HTTP Range. If a finished file fails the <code>0.88–1.15</code> size ratio check and shows <em>Corrupted</em>, delete it in <strong>AI Models</strong> and re-download.</p>
         </article>
         <article class="card">
           <h3>"Unsupported Device" for Gemma 4</h3>

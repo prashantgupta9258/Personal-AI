@@ -17,6 +17,7 @@
   <meta property="og:title" content="Gemma 4 Android Requirements: RAM &amp; CPU | Personal AI" />
   <meta property="og:description" content="Check Gemma 4 Android requirements for Personal AI (Seetal): Android 7.0+ OS, 64-bit ARM CPU for local LLM inference, 6–12 GB+ RAM tiers, and storage space." />
   <meta property="og:image" content="https://personal-ai-nu-five.vercel.app/assets/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="Personal AI Android phone and tablet device requirements" />
@@ -247,12 +248,13 @@
       <h2 id="cpu-gpu-heading">CPU &amp; GPU Execution Limits</h2>
       <div class="grid grid-features">
         <article class="card">
-          <h3>GPU Acceleration Conditions</h3>
-          <p>OpenCL GPU inference is enabled only when the device is 64-bit <code>arm64-v8a</code>, exposes <code>libOpenCL.so</code>, reports at least ~7.5 GB total RAM, has at least ~2.8 GB free RAM at load time, and is not under system low-memory pressure.</p>
+          <h3>GPU Acceleration &amp; Live Free-RAM Checks</h3>
+          <p>OpenCL GPU inference activates only when the phone is 64-bit <code>arm64-v8a</code>, exposes <code>libOpenCL.so</code>, reports at least ~7.5 GB total RAM, has at least ~2.8 GB free RAM at load time, and is not under system low-memory pressure.</p>
+          <p>Before loading weights, <code>DeviceCapabilityChecker</code> also verifies runtime free RAM: ~<strong>950 MB</strong> (text) / ~<strong>1,400 MB</strong> (vision) for E2B, and ~<strong>1,650 MB</strong> (text) / ~<strong>2,200 MB</strong> (vision) for larger models.</p>
         </article>
         <article class="card">
           <h3>Automatic Safe CPU Fallback</h3>
-          <p>Phones with ~6 GB RAM or lacking safe OpenCL support automatically fall back to tuned CPU execution and dynamically reduce max context length (1536–2048 tokens) to reduce out-of-memory crashes. Inference speed varies by SoC and background load.</p>
+          <p>Phones under ~7.5 GB total RAM (such as 6 GB RAM phones) or lacking safe OpenCL support automatically fall back to tuned CPU execution and cap max context length at <strong>1,536–2,048 tokens</strong> to reduce out-of-memory crashes. Actual generation speed depends on your SoC and thermal throttling.</p>
         </article>
       </div>
       <p class="mt-20 section-link-note">

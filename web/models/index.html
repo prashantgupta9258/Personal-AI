@@ -17,6 +17,7 @@
   <meta property="og:title" content="Gemma 4 E2B and E4B Android Models Guide | Personal AI" />
   <meta property="og:description" content="Compare Gemma 4 E2B and E4B Android models in Personal AI (Seetal): ~2.3 GB default vs ~3.25 GB optional on-device language models, RAM limits, and sizes." />
   <meta property="og:image" content="https://personal-ai-nu-five.vercel.app/assets/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="Gemma 4 E2B and E4B Instruct models in Personal AI for Android" />
@@ -268,13 +269,17 @@
       <div class="grid grid-features">
         <article class="card">
           <h3>Keep Gemma 4 E2B Instruct (Default)</h3>
-          <p>Best for most 6 GB to 8 GB RAM Android phones and everyday Hinglish/English chat, math, PDF/Office RAG, and quick responses with smaller storage usage and faster loading.</p>
+          <p>Best for most 6 GB to 8 GB RAM Android phones and everyday tasks such as quick Hinglish/English chat, step-by-step math explanations, single-PDF Q&amp;A, and quick photo OCR while saving ~1 GB of internal storage and loading within 950–1,400 MB free RAM.</p>
         </article>
         <article class="card">
           <h3>Switch to Gemma 4 E4B Instruct</h3>
-          <p>Designed for 8 GB to 12 GB+ RAM phones and tablets when you want stronger accuracy on longer coding tasks, complex reasoning, document analysis, and image Q&amp;A. Real-world token speed varies by SoC.</p>
+          <p>Designed for 8 GB to 12 GB+ RAM phones and tablets when you want stronger accuracy on multi-pass code generation, deeper document synthesis across multiple files, or detailed Vision prompts (requires ~1,650–2,200 MB free RAM at load time; real-world speed varies by chipset and thermals).</p>
         </article>
       </div>
+      <article class="card mt-20">
+        <h3>Download Integrity Verification &amp; Bundled Asset Extraction</h3>
+        <p><code>ModelDownloadManager</code> saves downloads to <code>files/models/*.part</code> using resumable HTTP Range requests, validates Content-Length and a <code>0.88–1.15</code> expected-size ratio before finalizing, and also supports atomic extraction of pre-bundled <code>.litertlm</code> files from APK <code>assets/models/</code> when present in standalone offline builds. <a href="../privacy/" class="inline-link">Inspect model download &amp; backup rules</a>.</p>
+      </article>
       <p class="mt-20 section-link-note">
         <a href="../requirements/" class="inline-link">Check full RAM &amp; CPU/GPU compatibility</a> · <a href="../troubleshooting/" class="inline-link">Troubleshoot model download or memory issues</a>
       </p>

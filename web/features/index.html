@@ -17,6 +17,7 @@
   <meta property="og:title" content="Offline AI Assistant for Android Features | Personal AI" />
   <meta property="og:description" content="Explore Personal AI (Seetal), an offline AI assistant for Android with local Gemma 4 LLM chat, Android document AI, ML Kit OCR, and foreground-only fallback." />
   <meta property="og:image" content="https://personal-ai-nu-five.vercel.app/assets/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="Personal AI features for Android phones and tablets" />
@@ -208,8 +209,8 @@
       <div class="grid grid-features">
         <article class="card">
           <h3>Multi-Format Parsing &amp; Reciprocal Rank Fusion</h3>
-          <p><code>DocumentParser</code> extracts text locally from <strong>PDF</strong> (including scanned PDFs via bundled ML Kit Latin OCR up to 40 pages), <strong>DOCX</strong>, <strong>XLSX</strong>, <strong>PPTX</strong>, <strong>TXT/MD/LOG</strong>, and <strong>CSV/TSV</strong> into Room SQLite chunks.</p>
-          <p>During Q&amp;A, summaries, or document comparison, <code>DocumentRetriever</code> blends BM25 lexical scoring, character 3/4-gram TF-IDF cosine similarity (resilient to OCR glitches), and bilingual English/Hinglish concept matching using Reciprocal Rank Fusion plus a relevance-floor guard so citations stay grounded in <code>[File | Page X | Section]</code>. <a href="../faq/" class="inline-link">See PDF &amp; Document FAQ</a>.</p>
+          <p><code>DocumentParser</code> extracts text locally from <strong>PDF</strong> (including scanned exam syllabi or notes via bundled ML Kit Latin OCR up to 40 pages), <strong>DOCX</strong>, <strong>XLSX</strong>, <strong>PPTX</strong>, <strong>TXT/MD/LOG</strong>, and <strong>CSV/TSV</strong> into Room SQLite chunks.</p>
+          <p>When you ask questions about an uploaded syllabus or financial sheet, <code>DocumentRetriever</code> blends BM25 lexical scoring, character 3/4-gram TF-IDF cosine similarity (resilient to OCR glitches), and bilingual English/Hinglish concept matching using Reciprocal Rank Fusion plus a relevance-floor guard so answers cite exact passages as <code>[File | Page X | Section]</code>. <a href="../faq/" class="inline-link">See PDF &amp; Document FAQ</a>.</p>
         </article>
         <article class="card">
           <h3>On-Demand Multimodal Vision &amp; Compression</h3>
@@ -241,7 +242,7 @@
         </article>
         <article class="card">
           <h3>7-Day Auto-Delete &amp; Optional Gmail</h3>
-          <p>Chats, photos, and PDFs older than 7 days delete automatically on startup (configurable to 14 days, 30 days, or Off) while AI models stay protected. Optional Gmail OAuth (<code>gmail.readonly</code>, <code>gmail.compose</code>) drafts replies only with your explicit approval. <a href="../install/" class="inline-link">Get started with Android install</a>.</p>
+          <p>Chats, photos, and PDFs older than 7 days delete automatically on startup (configurable to 14 days, 30 days, or Off) while AI models stay protected. Strict opt-in Gmail OAuth (<code>gmail.readonly</code>, <code>gmail.compose</code>) stores tokens in Keystore AES-256-GCM and sends or drafts replies only with your explicit confirmation. <a href="../install/" class="inline-link">Get started with Android install</a>.</p>
         </article>
       </div>
     </section>

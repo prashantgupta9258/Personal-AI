@@ -17,6 +17,7 @@
   <meta property="og:title" content="Personal AI Frequently Asked Questions | Android Guide" />
   <meta property="og:description" content="Read Personal AI Frequently Asked Questions (20 answers): using Seetal as an offline Android chatbot, Gemma 4 E2B &amp; E4B RAM, PDF OCR, and APK setup." />
   <meta property="og:image" content="https://personal-ai-nu-five.vercel.app/assets/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="Personal AI Android frequently asked questions" />
@@ -118,7 +119,7 @@
             "name": "How much storage is required?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Reserve roughly 3.0 GB of free internal storage for the ~60 MB APK, ~2.3 GB Gemma 4 E2B Instruct weights, and the 256 MB download safety buffer, or roughly 4.0 GB free if you install Gemma 4 E4B Instruct (~3.25 GB)."
+              "text": "Reserve roughly 3.0 GB of free internal storage for the ~60 MB APK, ~2.3 GB Gemma 4 E2B Instruct weights, and pre-download headroom (256 MB starter check; 128 MB active download safety reserve), or roughly 4.0 GB free if you install Gemma 4 E4B Instruct (~3.25 GB)."
             }
           },
           {
@@ -142,7 +143,7 @@
             "name": "Does Personal AI use internet in the background?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "No. When Android calls MainActivity.onStop() as you minimize or leave the app, active OkHttp knowledge requests cancel immediately and active Hugging Face model downloads pause until you reopen Personal AI in the foreground."
+              "text": "No. When Android calls MainActivity.onStop() as you minimize or leave the app, active OkHttp knowledge requests cancel immediately and Hugging Face model downloads (including CDN redirects) pause, auto-resuming from their .part file via HTTP Range only when you return to the foreground (onStart())."
             }
           },
           {
@@ -150,7 +151,7 @@
             "name": "What happens when online fallback is required?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "When Online Quick Facts is enabled in Settings, the app is in the foreground, and local inference needs current data such as weather or recent facts, OnlineKnowledgeFetcher strips filler, caps the query at 120 characters, and fetches <=24 KB HTTPS JSON from Open-Meteo (<1 KB), Wikipedia, or DuckDuckGo with a 30-minute in-memory cache."
+              "text": "Online Quick Facts is enabled by default and can be toggled off anytime in Settings. When enabled, open in the foreground, and local inference flags missing current facts, OnlineKnowledgeFetcher strips conversational filler, caps queries at 120 characters, and fetches <=24 KB HTTPS JSON from Open-Meteo (<1 KB), Wikipedia, or DuckDuckGo with a 30-minute in-memory cache; optional Gmail sync uses opt-in OAuth."
             }
           },
           {
@@ -166,7 +167,7 @@
             "name": "How do I update Personal AI?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Check the latest version on the Changelog or GitHub Releases page, download the newer personal-ai.apk in Chrome, and install it over your existing app to keep your chats and downloaded Gemma 4 models. Uninstall the old build first only if Android reports a signing-key mismatch from switching release keys."
+              "text": "Check the latest version on the Changelog or GitHub Releases page, download the newer personal-ai.apk in Chrome, and install it over your existing app to retain your chats and downloaded Gemma 4 models. Export a JSON backup in Settings before uninstalling if Android ever reports a signing-key mismatch from switching release keys."
             }
           },
           {
@@ -439,7 +440,7 @@
         </article>
         <article class="card">
           <h3>Q9. How much storage is required?</h3>
-          <p>Keep at least <strong>~3.0 GB free internal storage</strong> for the ~60 MB APK, ~2.3 GB E2B model, and 256 MB download safety buffer, or <strong>~4.0 GB free</strong> if using E4B (~3.25 GB).</p>
+          <p>Keep at least <strong>~3.0 GB free internal storage</strong> for the ~60 MB APK, ~2.3 GB E2B model, and pre-download headroom (<code>256 MB</code> starter check; <code>128 MB</code> active download reserve), or <strong>~4.0 GB free</strong> if using E4B (~3.25 GB).</p>
         </article>
         <article class="card">
           <h3>Q17. Why does the AI model require additional storage?</h3>
@@ -466,11 +467,11 @@
         </article>
         <article class="card">
           <h3>Q12. Does Personal AI use internet in the background?</h3>
-          <p>No. When Android calls <code>MainActivity.onStop()</code> as you switch apps or lock the screen, active OkHttp factual requests cancel immediately and Hugging Face model downloads pause until reopened in the foreground. <a href="../privacy/" class="inline-link">Review Privacy Audit</a>.</p>
+          <p>No. When Android calls <code>MainActivity.onStop()</code> as you switch apps or lock the screen, active OkHttp factual requests cancel immediately and Hugging Face model downloads (including CDN redirects) pause, auto-resuming via <code>.part</code> HTTP Range when you reopen the app (<code>onStart()</code>). <a href="../privacy/" class="inline-link">Review Privacy Audit</a>.</p>
         </article>
         <article class="card">
           <h3>Q13. What happens when online fallback is required?</h3>
-          <p>If <em>Online Quick Facts</em> is enabled, the app is open in the foreground, and local output needs live weather or recent facts, <code>OnlineKnowledgeFetcher</code> strips conversational filler, caps the query at 120 characters, and fetches &le;24 KB HTTPS JSON from Open-Meteo (&lt;1 KB), Wikipedia, or DuckDuckGo with a 30-minute cache.</p>
+          <p><em>Online Quick Facts</em> is enabled by default and toggleable in Settings. When enabled, open in the foreground, and local output lacks live weather or current facts, <code>OnlineKnowledgeFetcher</code> strips conversational filler, caps the query at 120 characters, and fetches &le;24 KB HTTPS JSON from Open-Meteo (&lt;1 KB), Wikipedia, or DuckDuckGo with a 30-minute cache; optional Gmail sync uses opt-in OAuth.</p>
         </article>
       </div>
     </section>
@@ -492,7 +493,7 @@
           <ol class="steps">
             <li><strong>Check latest version:</strong><span>Verify the current build on <a href="../changelog/" class="inline-link">Release Notes</a> (currently v1.5.4, Build 11).</span></li>
             <li><strong>Download newer APK:</strong><span>Save the new <code>personal-ai.apk</code> in Chrome and tap Install over your existing copy to retain chats and downloaded models.</span></li>
-            <li><strong>Handle key changes:</strong><span>Only uninstall first (after exporting JSON if needed) if switching between differently signed builds.</span></li>
+            <li><strong>Back up before key changes:</strong><span>If switching between differently signed builds, export a JSON backup in Settings before uninstalling the old copy.</span></li>
           </ol>
         </article>
         <article class="card">

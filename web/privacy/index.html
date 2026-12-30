@@ -17,6 +17,7 @@
   <meta property="og:title" content="Private On-Device AI Assistant Audit | Personal AI" />
   <meta property="og:description" content="Audit Personal AI (Seetal) as a private on-device AI assistant: local SQLite storage, Android local LLM execution, foreground fallback, and endpoint list." />
   <meta property="og:image" content="https://personal-ai-nu-five.vercel.app/assets/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="Personal AI Android privacy and data handling breakdown" />
@@ -190,65 +191,110 @@
     </section>
 
     <section class="section" aria-labelledby="local-vs-online-heading">
-      <h2 id="local-vs-online-heading">1. Local Storage vs. Data Sent Online</h2>
-      <div class="grid grid-features">
+      <h2 id="local-vs-online-heading">1. Local Storage vs. Network Activity (No Blanket "Zero Data" Claim)</h2>
+      <p class="section-link-note">
+        <strong>Direct answer:</strong> Personal AI is offline-first—not strictly zero-network under all settings. Once local weights are downloaded, core inference runs on device, while optional features initiate documented HTTPS connections only in the foreground.
+      </p>
+      <div class="grid grid-features mt-20">
         <article class="card">
-          <h3>What Is Stored Locally on Device</h3>
+          <h3>What Stays Local in App-Private Storage</h3>
           <p>
-            Conversations, messages, saved long-term memory entries, tool outputs, email drafts, and document chunks are stored in a local Room SQLite database. App preferences (theme, language, model selection, auto-delete days) live in Jetpack DataStore. Model files stay in <code>files/models/</code>, resized vision/email files stay in app-private folders, and optional Gmail OAuth tokens are encrypted via Android Keystore AES-256-GCM.
+            Chats, saved long-term memory entries, 15-tool outputs, local email drafts, and indexed PDF/Office chunks are stored in a local Room SQLite database. User settings (theme, language, selected model, 7-day auto-delete window, and the <em>Online Quick Facts</em> toggle) live in Jetpack DataStore.
+          </p>
+          <p>
+            Model files live in app-private <code>files/models/</code>, compressed Vision photos (&gt;1.5 MB) live in <code>files/vision_cache/</code>, and <em>Anonymize long attachment names</em> (<code>stripAttachmentMetadata</code>, enabled by default) shortens metadata-heavy attachment names on import.
           </p>
         </article>
         <article class="card">
-          <h3>What Data May Be Sent Online</h3>
-          <p>
-            Chat transcripts, PDFs, and photos are not uploaded to a central Personal AI cloud server. Network requests occur only for: (a) downloading <code>.litertlm</code> model files from Hugging Face, (b) optional Gmail REST API calls if you explicitly connect Gmail via OAuth 2.0, and (c) cleaned factual queries or city names during foreground online fallback.
-          </p>
+          <h3>Every Verified Situation Where Data Travels Online</h3>
+          <ul class="clean-list">
+            <li><strong>1. Gemma 4 Model Downloads:</strong> Downloading <code>.litertlm</code> files connects via HTTPS (following CDN redirects) to <code>huggingface.co</code> on first launch (E2B if online and space allows) or when triggered manually in AI Models.</li>
+            <li><strong>2. Foreground Online Quick Facts (Default On, Toggleable):</strong> When enabled, online, and active in the foreground, <code>OnlineKnowledgeFetcher</code> may send stripped search terms (&le;120 chars) or extracted city names to Open-Meteo, Wikipedia, or DuckDuckGo. Turn <em>Online Quick Facts</em> off in Settings to disable this completely.</li>
+            <li><strong>3. Optional Gmail Integration (Opt-In Only):</strong> Only if you explicitly authorize Gmail via Google Identity Services does the app contact Google OAuth and Gmail API endpoints.</li>
+          </ul>
         </article>
       </div>
     </section>
 
     <section class="section section-tinted" aria-labelledby="fallback-background-heading">
-      <h2 id="fallback-background-heading">2. Foreground Fallback &amp; Background Network Behavior</h2>
-      <div class="grid grid-features">
+      <h2 id="fallback-background-heading">2. Application Lifecycle, Fallback Bounds &amp; Optional Gmail</h2>
+      <div class="grid grid-3">
         <article class="card">
-          <h3>What Happens During Foreground Fallback</h3>
+          <h3>MainActivity Lifecycle Gate</h3>
           <p>
-            In <code>OnlineKnowledgeFetcher</code>, fallback only runs when <code>onlineQuickFactsEnabled</code> is active, the device is online, and the app is in the foreground. Prompts are stripped of conversational filler and capped at 120 characters (or extracted city names for weather), then sent over HTTPS (cleartext HTTP is disabled) with reads bounded to 24 KB and cached in memory for 30 minutes.
+            In <code>MainActivity.onStop()</code> (minimizing the app or switching tasks), <code>viewModel.setAppInForeground(false)</code> cancels all active <code>OnlineKnowledgeFetcher</code> OkHttp calls immediately and pauses active <code>ModelDownloadManager</code> downloads into <code>.part</code> files.
+          </p>
+          <p>
+            When returning to the app (<code>MainActivity.onStart()</code>), <code>consumeBackgroundPausedModels()</code> automatically resumes any model download that had been interrupted by backgrounding.
           </p>
         </article>
         <article class="card">
-          <h3>Background Network Behavior</h3>
+          <h3>OnlineKnowledgeFetcher Minimization</h3>
           <p>
-            When <code>MainActivity.onStop()</code> runs (leaving or minimizing the app), active OkHttp fallback calls cancel immediately and active model downloads pause via <code>ModelDownloadManager</code> until reopened in the foreground. Firebase Analytics, Crashlytics, and Firebase AI SDK dependencies are disabled/commented out in <code>app/build.gradle.kts</code>.
+            Factual fallback strips conversational filler, caps queries at 120 characters, disables HTML/images/ads, enforces 2–3.5s timeouts, caps JSON reads at <strong>24 KB</strong> (under 1 KB for Open-Meteo weather), and caches results for 30 minutes (30 entries) in RAM.
+          </p>
+          <p>
+            Requests send <code>User-Agent: PersonalAI-Seetal-Android/1.0</code> over HTTPS; cleartext HTTP is disabled globally via <code>android:usesCleartextTraffic="false"</code>.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Optional Gmail OAuth &amp; Approval</h3>
+          <p>
+            <code>GmailAuthManager</code> uses Google Play Services Identity SDK with only two scopes: <code>gmail.readonly</code> (list up to 30 messages, read threads locally for summaries) and <code>gmail.compose</code> (save drafts or send via <code>gmail.googleapis.com</code>).
+          </p>
+          <p>
+            Access tokens are saved in Keystore AES-256-GCM encrypted preferences (<code>personal_ai_gmail_secure_store.xml</code>). Tapping <strong>Disconnect Gmail</strong> clears the local token and calls <code>POST oauth2.googleapis.com/revoke</code> while keeping local drafts.
           </p>
         </article>
       </div>
     </section>
 
-    <section class="section" aria-labelledby="cleanup-thirdparty-heading">
-      <h2 id="cleanup-thirdparty-heading">3. Storage Cleanup, Third-Party Services &amp; Unverified Limits</h2>
-      <div class="grid grid-3">
+    <section class="section" aria-labelledby="backup-permissions-heading">
+      <h2 id="backup-permissions-heading">3. Android Auto Backup, Device Transfer &amp; Manifest Permissions</h2>
+      <div class="grid grid-features">
         <article class="card">
-          <h3>Automated &amp; Manual Cleanup</h3>
+          <h3>Android Auto Backup &amp; Device Transfer Rules</h3>
           <p>
-            Chats, photos, and PDFs older than 7 days (configurable to 14 days, 30 days, or Off) auto-delete on startup while downloaded AI models and saved memories remain protected. Users can also export JSON data, clear caches, delete models, or wipe all history in Privacy &amp; Security.
+            <code>AndroidManifest.xml</code> sets <code>android:allowBackup="true"</code> with explicit rules in <code>backup_rules.xml</code> and <code>data_extraction_rules.xml</code>:
+          </p>
+          <ul class="clean-list">
+            <li><strong>Excluded from Cloud Backup &amp; Device Transfer:</strong> Keystore-encrypted Gmail tokens (<code>personal_ai_gmail_secure_store.xml</code>), install state (<code>personal_ai_install_state.xml</code>), downloaded models (<code>files/models/</code>), and <code>files/vision_cache/</code> (plus <code>files/email_attachments/</code> in cloud backup).</li>
+            <li><strong>Included Unless OS Backup Is Off:</strong> Local Room SQLite databases (chats, memory entries, document chunks, local drafts) and DataStore preferences are not excluded, meaning OS-level Android Auto Backup or device-to-device transfer may copy them if enabled on your device.</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>Least-Privilege Android Permissions</h3>
+          <p>
+            <code>AndroidManifest.xml</code> declares only three permissions: <code>INTERNET</code>, <code>ACCESS_NETWORK_STATE</code>, and optional <code>CAMERA</code> (<code>required="false"</code>, requested only if you tap Camera).
+          </p>
+          <p>
+            Gallery images use Android Photo Picker (<code>PickMultipleVisualMedia</code>) and files use Android Storage Access Framework (<code>OpenDocument</code>)—avoiding broad <code>READ_MEDIA_IMAGES</code> or external storage permissions. Firebase Analytics, Crashlytics, and Firebase AI SDKs are disabled in <code>app/build.gradle.kts</code>.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section section-tinted" aria-labelledby="cleanup-thirdparty-heading">
+      <h2 id="cleanup-thirdparty-heading">4. Data Controls, Third-Party Endpoints &amp; Limits</h2>
+      <div class="grid grid-features">
+        <article class="card">
+          <h3>7-Day Auto-Delete &amp; User Export/Wipe</h3>
+          <p>
+            Chats, attached images, and indexed PDFs older than <strong>7 days</strong> auto-delete on startup (configurable in Storage Management to 14 days, 30 days, or Off) while models and saved memories remain protected. Users can export JSON/TXT backups, delete individual models, clear temp caches, or wipe all history anytime.
           </p>
         </article>
         <article class="card">
-          <h3>Third-Party Services Used</h3>
+          <h3>Third-Party Services &amp; External Limits</h3>
           <p>
-            Verified external endpoints in source code: Hugging Face (<code>huggingface.co</code>) for model downloads; Open-Meteo (<code>open-meteo.com</code>), Wikipedia (<code>wikipedia.org</code>), and DuckDuckGo (<code>api.duckduckgo.com</code>) for optional fallback; and Google Identity / Gmail API (<code>gmail.googleapis.com</code>, <code>oauth2.googleapis.com</code>) only if Gmail is connected.
+            Verified endpoints: <code>huggingface.co</code> (and CDN redirects) for model downloads; <code>geocoding-api.open-meteo.com</code>, <code>api.open-meteo.com</code>, <code>en/hi.wikipedia.org</code>, and <code>api.duckduckgo.com</code> for foreground fallback; and <code>gmail.googleapis.com</code> / <code>oauth2.googleapis.com</code> if Gmail is connected.
           </p>
-        </article>
-        <article class="card">
-          <h3>Unverified &amp; OS-Level Details</h3>
           <p>
-            External HTTPS endpoints receive standard IP/User-Agent metadata and apply their own privacy policies outside Personal AI's control. Bundled ML Kit OCR and Google Play Services OAuth run under Google's mobile libraries. While encrypted Gmail tokens, install state, and model/cache folders are excluded in <code>backup_rules.xml</code>, <code>android:allowBackup="true"</code> means standard Room/DataStore files may be included if Android Auto Backup is enabled on your device.
+            External HTTPS servers receive standard IP/User-Agent metadata under their own policies. Bundled Google ML Kit Latin OCR runs on-device, while optional Gmail sign-in uses Google Play Services Identity.
           </p>
         </article>
       </div>
       <p class="mt-20 section-link-note">
-        <a href="../features/" class="inline-link">Review app features</a> · <a href="../changelog/" class="inline-link">Verify APK v1.5.4 SHA-256 checksum</a> · <a href="https://github.com/prashantgupta9258/Personal-AI" class="inline-link" target="_blank" rel="noopener noreferrer">Inspect GitHub repository</a>
+        <a href="../features/" class="inline-link">Review app features</a> · <a href="../faq/" class="inline-link">Read network &amp; backup FAQ</a> · <a href="../changelog/" class="inline-link">Verify APK v1.5.4 SHA-256 checksum</a> · <a href="https://github.com/prashantgupta9258/Personal-AI" class="inline-link" target="_blank" rel="noopener noreferrer">Inspect GitHub repository</a>
       </p>
     </section>
   </main>

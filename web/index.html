@@ -19,6 +19,7 @@
   <meta property="og:title" content="Personal AI Android App | Offline AI Assistant – Seetal" />
   <meta property="og:description" content="Download the Personal AI Android app (Seetal), an offline-first AI assistant for Android phones and tablets powered by Gemma 4 E2B &amp; E4B Instruct models." />
   <meta property="og:image" content="https://personal-ai-nu-five.vercel.app/assets/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="Personal AI (Seetal) offline-first AI assistant for Android phones and tablets" />
@@ -336,8 +337,8 @@
         </article>
         <article class="card">
           <h3>Controlled Connectivity</h3>
-          <p>Downloads pause and active fallback lookups cancel the moment Android enters <code>onStop()</code>, keeping background network traffic halted while letting foreground sessions fetch small weather or encyclopedia snippets when enabled.</p>
-          <p>Inspect endpoints and retention controls in <a href="./privacy/" class="inline-link">Privacy &amp; Data Handling</a>.</p>
+          <p>Model downloads pause and active fallback lookups cancel the moment Android enters <code>onStop()</code>, resuming paused transfers only when you reopen the app (<code>onStart()</code>). Foreground-only <em>Online Quick Facts</em> and opt-in Gmail access remain individually controllable in Settings.</p>
+          <p>Inspect endpoints, OS backup behavior, and cleanup controls in <a href="./privacy/" class="inline-link">Privacy &amp; Data Handling</a>.</p>
         </article>
       </div>
     </section>
@@ -360,7 +361,7 @@
         </article>
         <article class="card">
           <h3>Paused Background Networking</h3>
-          <p>When the Android activity stops (<code>onStop</code>), active HTTP knowledge lookups are cancelled and model downloads pause automatically until you return. <a href="./privacy/" class="inline-link">Review data handling</a>.</p>
+          <p>When the Android activity stops (<code>onStop()</code>), active HTTP knowledge lookups cancel and Hugging Face downloads pause automatically, auto-resuming via <code>.part</code> HTTP Range when you return (<code>onStart()</code>). <a href="./privacy/" class="inline-link">Review data handling</a>.</p>
         </article>
       </div>
 

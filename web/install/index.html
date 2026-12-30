@@ -17,6 +17,7 @@
   <meta property="og:title" content="Download Personal AI APK &amp; Install Guide | Android" />
   <meta property="og:description" content="Download Personal AI APK (~60 MB) and follow verified steps to install Seetal on Android 7.0+ phones and tablets and finish Gemma 4 E2B Instruct setup." />
   <meta property="og:image" content="https://personal-ai-nu-five.vercel.app/assets/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="Personal AI Android APK installation guide" />
@@ -61,19 +62,31 @@
             "@type": "HowToStep",
             "position": 1,
             "name": "Download personal-ai.apk in Chrome",
-            "text": "Tap Download Android App (.apk) in Chrome on your Android phone or tablet and wait for the full ~60 MB (62,537,267 bytes) file to finish downloading."
+            "text": "Tap Download APK in Chrome on your Android phone or tablet (avoid WhatsApp or social in-app browsers) and verify the finished file size is ~60 MB (62,537,267 bytes)."
           },
           {
             "@type": "HowToStep",
             "position": 2,
-            "name": "Allow Install unknown apps",
-            "text": "Open the downloaded APK and grant your browser or Files app permission to Install unknown apps if prompted by Android."
+            "name": "Verify Android 7.0+ and processor compatibility",
+            "text": "Confirm your device runs Android 7.0 (API 24) or higher, with a 64-bit ARM (arm64-v8a) CPU and 6 GB+ RAM for local Gemma 4 models."
           },
           {
             "@type": "HowToStep",
             "position": 3,
-            "name": "Launch and complete Gemma 4 E2B Instruct setup",
-            "text": "Open Personal AI while connected to Wi-Fi with at least ~3.0 GB of free storage so Gemma 4 E2B Instruct (~2.3 GB) downloads in the foreground."
+            "name": "Export chats and remove mismatched older builds if needed",
+            "text": "If updating from a build signed with a different certificate key, export a JSON backup in Settings first and uninstall the older copy so Android does not block installation."
+          },
+          {
+            "@type": "HowToStep",
+            "position": 4,
+            "name": "Allow Install unknown apps and install",
+            "text": "Open personal-ai.apk in Chrome or Android Files, allow Install unknown apps when prompted, and tap Install."
+          },
+          {
+            "@type": "HowToStep",
+            "position": 5,
+            "name": "Launch on Wi-Fi to finish Gemma 4 E2B Instruct setup",
+            "text": "Open Personal AI while connected to Wi-Fi with ~3.0 GB free storage so Gemma 4 E2B Instruct (~2.3 GB) downloads automatically in the foreground."
           }
         ]
       },
@@ -232,12 +245,16 @@
           <span>Your phone or tablet must run Android 7.0 (API 24) or higher. Running local Gemma 4 models requires a 64-bit ARM (<code>arm64-v8a</code>) processor and 6 GB+ RAM. See <a href="../requirements/" class="inline-link">Device Requirements</a>.</span>
         </li>
         <li>
-          <strong>3. Uninstall mismatched older builds (if applicable)</strong>
-          <span>If you previously installed an older copy signed with a different keystore certificate, uninstall that copy before installing the new APK so Android does not block the signature.</span>
+          <strong>3. Export chats before removing mismatched older builds (if applicable)</strong>
+          <span>If you previously installed an older copy signed with a different keystore certificate, export a JSON backup inside Settings first, then uninstall that older copy before installing v1.5.4 so Android does not reject the signature.</span>
         </li>
         <li>
           <strong>4. Allow "Install unknown apps"</strong>
           <span>Tap <code>personal-ai.apk</code> in Android Downloads or your Files app. When Android prompts, enable <em>Allow from this source</em> for Chrome or Files, then tap <em>Install</em>.</span>
+        </li>
+        <li>
+          <strong>5. Launch on Wi-Fi to finish Gemma 4 E2B Instruct setup</strong>
+          <span>Open Personal AI while connected to Wi-Fi with ~3.0 GB free space so <strong>Gemma 4 E2B Instruct</strong> (~2.3 GB) downloads in the foreground into <code>files/models/</code>.</span>
         </li>
       </ol>
     </section>
@@ -251,13 +268,13 @@
         </article>
         <article class="card">
           <h3>Storage &amp; Foreground Rules</h3>
-          <p>The app verifies available space (expected remaining download bytes plus a 256 MB safety buffer) before starting (~3.0 GB free recommended for E2B; ~4.0 GB for E4B). Because background network usage is blocked, keep Personal AI open on Wi-Fi while the download runs; partial <code>.part</code> downloads resume cleanly when reopened.</p>
+          <p>Before first-launch starter setup, <code>DeviceCapabilityChecker</code> requires remaining model bytes plus a <strong>256 MB headroom buffer</strong> (~3.0 GB free recommended for E2B; ~4.0 GB for E4B), while active <code>ModelDownloadManager</code> transfers reserve at least 128 MB. Because background networking pauses on <code>onStop()</code>, keep Personal AI open on Wi-Fi; partial <code>.part</code> downloads resume cleanly via HTTP Range when reopened (<code>onStart()</code>).</p>
         </article>
       </div>
       <article class="card mt-20">
         <h3>How to Update to a Newer Version</h3>
         <p>
-          Because Personal AI disables background network activity, updates are installed manually: download the latest <code>personal-ai.apk</code> from this portal or <a href="../changelog/" class="inline-link">Release Notes</a> and tap <em>Install</em> over your existing app when signed with the same key. Your Room chats and downloaded <code>files/models/</code> weights stay intact. If you encounter parse or storage issues, visit the <a href="../troubleshooting/" class="inline-link">Troubleshooting Guide</a> or <a href="../faq/" class="inline-link">FAQ</a>.
+          Because Personal AI does not run background update services, install newer releases manually: download the latest <code>personal-ai.apk</code> from this portal or <a href="../changelog/" class="inline-link">Release Notes</a> and tap <em>Install</em> over your existing copy when signed with the same key. Your Room chats and downloaded <code>files/models/</code> weights stay intact. Check <a href="../privacy/" class="inline-link">Privacy &amp; Data Handling</a>, the <a href="../troubleshooting/" class="inline-link">Troubleshooting Guide</a>, or the <a href="../faq/" class="inline-link">FAQ</a> for extra help.
         </p>
       </article>
     </section>
