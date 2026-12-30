@@ -206,11 +206,33 @@
 
   // Drawer menu handling
   const drawer = document.getElementById("navDrawer");
+  const drawerScroll = document.getElementById("drawerScroll");
   const backdrop = document.getElementById("drawerBackdrop");
   const openBtn = document.getElementById("menuOpenBtn");
   const closeBtn = document.getElementById("menuCloseBtn");
 
   let lastTriggerEl = null;
+
+  function focusSilently(el) {
+    if (!el || typeof el.focus !== "function") return;
+    try {
+      el.focus({ preventScroll: true });
+    } catch (_err) {
+      el.focus();
+    }
+  }
+
+  function modalOpen() {
+    return Boolean(modal && !modal.hidden);
+  }
+
+  function syncScrollLock() {
+    const locked = Boolean((drawer && drawer.classList.contains("open")) || modalOpen());
+    document.documentElement.classList.toggle("scroll-locked", locked);
+    if (document.body) {
+      document.body.classList.toggle("scroll-locked", locked);
+    }
+  }
 
   function setDrawerOpen(open) {
     if (!drawer || !backdrop || !openBtn) return;
@@ -222,21 +244,46 @@
     drawer.inert = !open;
     openBtn.setAttribute("aria-expanded", String(open));
     backdrop.hidden = !open;
+    syncScrollLock();
     if (open && closeBtn) {
-      closeBtn.focus();
+      focusSilently(closeBtn);
     } else if (!open && lastTriggerEl && !modalOpen()) {
-      lastTriggerEl.focus();
+      focusSilently(lastTriggerEl);
       lastTriggerEl = null;
     }
   }
 
-  function modalOpen() {
-    return Boolean(modal && !modal.hidden);
-  }
-
   if (openBtn) openBtn.addEventListener("click", function () { setDrawerOpen(true); });
   if (closeBtn) closeBtn.addEventListener("click", function () { setDrawerOpen(false); });
-  if (backdrop) backdrop.addEventListener("click", function () { setDrawerOpen(false); });
+  if (backdrop) {
+    backdrop.addEventListener("click", function () { setDrawerOpen(false); });
+    backdrop.addEventListener("wheel", function (e) { e.preventDefault(); }, { passive: false });
+  }
+
+  if (drawer) {
+    drawer.addEventListener(
+      "wheel",
+      function (e) {
+        if (!drawer.classList.contains("open")) return;
+        const scrollTarget = drawerScroll || drawer;
+        const maxScroll = scrollTarget.scrollHeight - scrollTarget.clientHeight;
+        if (maxScroll <= 0) {
+          e.preventDefault();
+          return;
+        }
+        const dy =
+          e.deltaMode === 1
+            ? e.deltaY * 32
+            : e.deltaMode === 2
+              ? e.deltaY * scrollTarget.clientHeight
+              : e.deltaY;
+        if (dy === 0) return;
+        e.preventDefault();
+        scrollTarget.scrollTop = Math.max(0, Math.min(maxScroll, scrollTarget.scrollTop + dy));
+      },
+      { passive: false }
+    );
+  }
 
   document.querySelectorAll("[data-close-drawer]").forEach(function (el) {
     el.addEventListener("click", function () { setDrawerOpen(false); });
@@ -258,7 +305,10 @@
       if (openBtn) openBtn.setAttribute("aria-expanded", "false");
       if (backdrop) backdrop.hidden = true;
     }
-    if (!modal || !modalDirectLink) return;
+    if (!modal || !modalDirectLink) {
+      syncScrollLock();
+      return;
+    }
     lastTriggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const sizeText = detectedSizeLabel || "~60 MB";
 
@@ -292,15 +342,17 @@
     }
     modal.hidden = false;
     modal.inert = false;
-    if (modalCloseBtn) modalCloseBtn.focus();
+    syncScrollLock();
+    if (modalCloseBtn) focusSilently(modalCloseBtn);
   }
 
   function closeDownloadModal() {
     if (!modal) return;
     modal.hidden = true;
     modal.inert = true;
+    syncScrollLock();
     if (lastTriggerEl) {
-      lastTriggerEl.focus();
+      focusSilently(lastTriggerEl);
       lastTriggerEl = null;
     }
   }
